@@ -835,9 +835,6 @@ def test_context_helpers_are_public() -> None:
 # remain structurally distinct, avoiding duplicated positive fixtures.
 
 def test_cross_domain_composition_fails_instead_of_coercing():
-    if md.toml_reader() is None:
-        pytest.skip("TOML reader requires Python 3.11+ or Node with smol-toml")
-
     # A TOML integer is outside dotenv's flat string-value subset.
     x = "count = 3\n"
     f_x = md.toml_to_markdown(x)

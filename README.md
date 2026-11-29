@@ -529,25 +529,25 @@ Public source placement and automatic Python CI updates: [vendor automation](doc
 
 ## Runtime and development Python policy
 
-The standard-library source runtime requires Python 3.11 or newer, matching the
-installable project's Python floor. Python 3.9 and 3.10 are no longer supported.
+The standard-library source runtime requires Python 3.15 or newer, matching the
+installable project's Python floor, so TOML is read with the standard `tomllib` alone.
 The separate `runtime-compatibility` CI lane executes those checks with
 `python -S -m unittest`, without installing pytest or any third-party package.
-The uv project requires Python >=3.11 and has no runtime dependencies.
+The uv project requires Python >=3.15 and has no runtime dependencies.
 pytest is a dev dependency with a lower bound only, and every pytest lane
 runs through `uv run pytest` against the committed lock. Standalone users
 copy the file from GitHub; that copy does not need this uv project:
 
 ```sh
-uv sync --locked --group dev --python 3.11
+uv sync --locked --group dev --python 3.15
 uv run pytest
-uv sync --locked --group dev --group frontend-gradio --group frontend-streamlit --group frontend-browser --python 3.11  # opt-in frontends
+uv sync --locked --group dev --group frontend-gradio --group frontend-streamlit --group frontend-browser --python 3.15  # opt-in frontends
 python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v
 ```
 
 `pyproject.toml` is the only development dependency definition (no
 requirements files). The unittest lane does not
-install that uv environment, so the Python 3.11-3.14 runtime checks stay
+install that uv environment, so the Python 3.15 runtime check stays
 independent of the development dependencies.
 
 `[tool.uv] override-dependencies` lifts transitive pins that upstream frontends
@@ -557,8 +557,7 @@ still cap below current PyPI releases (remove each line when the cap is gone):
 - `safehttpx>=0.2.0` — Gradio declares `safehttpx<0.2.0`.
 - `tomlkit>=0.15.2` — Gradio declares `tomlkit<0.15.0`.
 
-Playwright still caps `pyee<15`; on Python 3.11 the lock stays at pyee 13.0.1 because
-newer pyee releases require Python 3.12+. No override is applied for pyee.
+Playwright still caps `pyee<15`. No override is applied for pyee.
 
 CI pins astral-sh/setup-uv to full commit 68559e99cc807c1eb7e9238fd43a15bba460eec2
 (v10.3.3) and installs uv version latest. Every other action, including those
@@ -581,7 +580,6 @@ Listing creates no report and cannot be combined with `--out`; invalid rules
 or empty selections return 2. With no rules, the existing full report remains
 byte-for-byte equivalent. Subsets report their explicit selection scope/counts;
 the parity decision hint is `selected_cases_only`, never a whole-corpus claim.
-A selected unavailable structured cycle stays explicitly unavailable.
 
 Validation: 25 focused tests passed; both entry points list cases with `python -S`.
 
