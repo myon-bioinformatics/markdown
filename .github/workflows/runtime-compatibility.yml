@@ -37,6 +37,16 @@ jobs:
       - name: Exercise runtime behavior without site-packages
         run: python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v
 
+      - name: Compare converter reports with Python 3.15
+        if: matrix.python == '3.12'
+        shell: bash
+        run: |
+          report_dir=$(mktemp -d "${RUNNER_TEMP}/markdown-converters.XXXXXX")
+          trap 'rm -rf -- "$report_dir"' EXIT
+          uv run --no-project --python 3.15 python -S scripts/converter_contract_audit.py --out "$report_dir/python-3.15.json"
+          python -S scripts/converter_contract_audit.py --out "$report_dir/python-3.12.json"
+          diff -u "$report_dir/python-3.15.json" "$report_dir/python-3.12.json"
+
   # 🔁 own sources follow main: on schedule / manual run, take main of own repositories and push to main
   follow-main:
     if: github.event_name == 'schedule'
