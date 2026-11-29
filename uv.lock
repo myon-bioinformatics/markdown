@@ -904,11 +904,6 @@ dev = [
     { name = "pytest" },
     { name = "pyyaml" },
 ]
-frontend = [
-    { name = "gradio" },
-    { name = "playwright" },
-    { name = "streamlit" },
-]
 frontend-browser = [
     { name = "playwright" },
 ]
@@ -921,7 +916,6 @@ frontend-streamlit = [
 
 [package.group-requires-python]
 dev = ">=3.11"
-frontend = ">=3.11,>=3.11,>=3.11,>=3.11"
 frontend-browser = ">=3.11"
 frontend-gradio = ">=3.11"
 frontend-streamlit = ">=3.11"
@@ -933,11 +927,6 @@ dev = [
     { name = "pysaiyanweboo", marker = "python_full_version >= '3.11'", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" },
     { name = "pytest", marker = "python_full_version >= '3.11'", specifier = ">=8.4.2" },
     { name = "pyyaml", marker = "python_full_version >= '3.11'", specifier = ">=6.0.3" },
-]
-frontend = [
-    { name = "gradio", marker = "python_full_version >= '3.11'", specifier = ">=6.30.0" },
-    { name = "playwright", marker = "python_full_version >= '3.11'", specifier = ">=1.64.0" },
-    { name = "streamlit", marker = "python_full_version >= '3.11'", specifier = ">=1.66.0" },
 ]
 frontend-browser = [{ name = "playwright", marker = "python_full_version >= '3.11'", specifier = ">=1.64.0" }]
 frontend-gradio = [{ name = "gradio", marker = "python_full_version >= '3.11'", specifier = ">=6.30.0" }]

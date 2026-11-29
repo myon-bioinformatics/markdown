@@ -50,15 +50,12 @@ class FrontendNanoTests(unittest.TestCase):
         self.assertEqual(groups['frontend-gradio'], ['gradio>=6.30.0'])
         self.assertEqual(groups['frontend-streamlit'], ['streamlit>=1.66.0'])
         self.assertEqual(groups['frontend-browser'], ['playwright>=1.64.0'])
-        self.assertEqual(groups['frontend'], [
-            {'include-group': 'frontend-gradio'},
-            {'include-group': 'frontend-streamlit'},
-            {'include-group': 'frontend-browser'},
-        ])
+        self.assertNotIn('frontend', groups)
         lock = tomllib.loads((ROOT / 'uv.lock').read_text())
         package = next(p for p in lock['package'] if p['name'] == 'md-market')
-        self.assertEqual(package['dev-dependencies']['frontend'], [
-            {'name': 'gradio'}, {'name': 'playwright'}, {'name': 'streamlit'}])
+        self.assertNotIn('frontend', package['dev-dependencies'])
+        self.assertNotIn('frontend', package['metadata']['requires-dev'])
+        self.assertNotIn('frontend', package['group-requires-python'])
         for name in ('gradio', 'streamlit', 'browser'):
             root = 'playwright' if name == 'browser' else name
             self.assertEqual(package['dev-dependencies'][f'frontend-{name}'], [{'name': root}])
