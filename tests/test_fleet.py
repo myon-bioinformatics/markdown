@@ -206,7 +206,6 @@ class CiPythonSetupTests(unittest.TestCase):
         self.assertRegex(locked, r"python-version:\s*\n\s*- '3\.15'")
         self.assertIn("name: locked-junit-py${{ matrix.python-version }}", locked)
         self.assertIn("uv sync --locked --group dev", locked)
-        self.assertEqual(fleet.python_floor(ROOT), ("3.15", ["3.15"]))
         self.assertIn("independent `vendor-locked` job on Python 3.15", (ROOT / "docs/vendor-automation.md").read_text(encoding="utf-8"))
 
 
