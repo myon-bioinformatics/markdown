@@ -155,7 +155,6 @@ JOBS = {
     "ci.yml": {
         "resolve-vendor": "3.15",
         "test": "${{ matrix.python-version }}",
-        "node-runtime": "3.15",
         "frontend-mock-pytest-latest": "3.15",
         "vendor-locked": "${{ matrix.python-version }}"
     },
@@ -164,16 +163,7 @@ JOBS = {
     }
 }
 EXPECTED_REPORTS = [
-    "junit-py3.11/pytest-3.11.xml",
-    "junit-py3.12/pytest-3.12.xml",
-    "junit-py3.13/pytest-3.13.xml",
-    "junit-py3.14/pytest-3.14.xml",
-    "junit-node-ubuntu-latest-26/node-ubuntu-latest-26.xml",
-    "junit-node-ubuntu-latest-latest/node-ubuntu-latest-latest.xml",
-    "junit-node-windows-latest-26/node-windows-latest-26.xml",
-    "junit-node-windows-latest-latest/node-windows-latest-latest.xml",
-    "junit-node-macos-latest-26/node-macos-latest-26.xml",
-    "junit-node-macos-latest-latest/node-macos-latest-latest.xml"
+    "junit-py3.15/pytest-3.15.xml"
 ]
 
 
@@ -206,18 +196,18 @@ class CiPythonSetupTests(unittest.TestCase):
 
     def test_compatibility_matrix_and_required_report_identities_are_preserved(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertIn("python-version: [\"3.11\", \"3.12\", \"3.13\", \"3.14\"]", text)
+        self.assertIn("python-version: [\"3.15\"]", text)
         match = re.search(r"expected-reports: '([^']+)'", fleet.workflow_job(ROOT, "failure-identity"))
         self.assertIsNotNone(match)
         self.assertEqual(json.loads(match.group(1)), EXPECTED_REPORTS)
 
     def test_locked_baseline_and_runtime_floor_are_preserved(self):
         locked = fleet.workflow_job(ROOT, "vendor-locked")
-        self.assertRegex(locked, r"python-version:\s*\n\s*- '3\.12'")
+        self.assertRegex(locked, r"python-version:\s*\n\s*- '3\.15'")
         self.assertIn("name: locked-junit-py${{ matrix.python-version }}", locked)
         self.assertIn("uv sync --locked --group dev", locked)
-        self.assertEqual(fleet.python_floor(ROOT), ("3.11", ["3.11", "3.12", "3.13", "3.14"]))
-        self.assertIn("independent `vendor-locked` job on Python 3.12", (ROOT / "docs/vendor-automation.md").read_text(encoding="utf-8"))
+        self.assertEqual(fleet.python_floor(ROOT), ("3.15", ["3.15"]))
+        self.assertIn("independent `vendor-locked` job on Python 3.15", (ROOT / "docs/vendor-automation.md").read_text(encoding="utf-8"))
 
 
 # ═══ · benchmark optimization guard ══════════════════════════════════════════════════════════════════════

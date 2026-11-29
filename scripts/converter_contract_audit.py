@@ -124,7 +124,7 @@ CONVERSION_EDGES = (
         "target": "markdown_structured_v1",
         "family": "structured-v1",
         "domain": "JSON-compatible TOML values excluding datetime/date/time",
-        "runtime_available": md.toml_reader() is not None,
+        "runtime_available": True,
     },
     {
         "id": "markdown_structured_v1_to_toml",
@@ -163,28 +163,24 @@ STRUCTURED_CYCLE_CASES = (
         "source_format": "ini",
         "via_format": "toml",
         "input": "[server]\nhost=localhost\nport=8080\n",
-        "requires_tomllib": True,
     },
     {
         "id": "dotenv_via_toml",
         "source_format": "dotenv",
         "via_format": "toml",
         "input": 'NAME="demo"\nMODE="safe"\n',
-        "requires_tomllib": True,
     },
     {
         "id": "toml_via_ini",
         "source_format": "toml",
         "via_format": "ini",
         "input": '[server]\nhost = "localhost"\nport = "8080"\n',
-        "requires_tomllib": True,
     },
     {
         "id": "toml_via_dotenv",
         "source_format": "toml",
         "via_format": "dotenv",
         "input": 'NAME = "demo"\nMODE = "safe"\n',
-        "requires_tomllib": True,
     },
 )
 
@@ -348,17 +344,9 @@ def _structured_cycle_record(case: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _collect_structured_cycles(selected=None) -> tuple[list[dict[str, Any]], list[str]]:
-    cycles: list[dict[str, Any]] = []
-    unavailable: list[str] = []
-    for case in STRUCTURED_CYCLE_CASES:
-        if selected is not None and 'structured_cycle:' + case['id'] not in selected:
-            continue
-        if case.get("requires_tomllib") and md.toml_reader() is None:
-            unavailable.append(case["id"])
-            continue
-        cycles.append(_structured_cycle_record(case))
-    return cycles, unavailable
+def _collect_structured_cycles(selected=None) -> list[dict[str, Any]]:
+    return [_structured_cycle_record(case) for case in STRUCTURED_CYCLE_CASES
+            if selected is None or 'structured_cycle:' + case['id'] in selected]
 
 def case_keys():
     return ([f'html:{key}' for key in HTML_CASES]
@@ -393,7 +381,7 @@ def collect_report(*, patterns=('*',), exclude=()) -> dict[str, Any]:
             )
         )
 
-    structured_cycles, unavailable_cycle_ids = _collect_structured_cycles(selected)
+    structured_cycles = _collect_structured_cycles(selected)
 
     raw_divergent: list[str] = []
     expected_lossy: list[str] = []
@@ -439,7 +427,7 @@ def collect_report(*, patterns=('*',), exclude=()) -> dict[str, Any]:
             cycle["id"] for cycle in structured_cycles
             if cycle["classification"] == "divergent"
         ],
-        "structured_cycle_unavailable_ids": unavailable_cycle_ids,
+        "structured_cycle_unavailable_ids": [],  # kept so the report bytes stay the same
         "structured_cycles": structured_cycles,
         "note": (
             "Exact round-trip loss is classified separately when it is an "

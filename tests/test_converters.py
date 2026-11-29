@@ -259,21 +259,13 @@ def test_conversion_graph_reports_reachability_without_crossing_carriers():
     assert ("html", "toml") not in pairs
     assert ("ini", "html") not in pairs
 
-    if audit.md.toml_reader() is None:
-        assert ("toml", "ini") not in pairs
-    else:
-        assert ("toml", "ini") in pairs
+    assert ("toml", "ini") in pairs
 
 
 def test_structured_cycles_are_stable_on_supported_python():
     audit = converter_contract_audit
     report = audit.collect_report()
     expected_ids = {case["id"] for case in audit.STRUCTURED_CYCLE_CASES}
-
-    if audit.md.toml_reader() is None:
-        assert report["structured_cycle_count"] == 0
-        assert set(report["structured_cycle_unavailable_ids"]) == expected_ids
-        return
 
     assert report["structured_cycle_count"] == len(expected_ids)
     assert report["structured_cycle_stable_count"] == len(expected_ids)
@@ -813,7 +805,6 @@ def test_dotenv_rejects_duplicate_and_invalid_keys():
         md.dotenv_to_markdown("BAD-KEY=value\n")
 
 
-@pytest.mark.skipif(md.toml_reader() is None, reason="needs tomllib (3.11+) or Node with smol-toml")
 def test_toml_semantic_round_trip_and_canonical_fixed_point():
     source = (
         'title = "TOML Example"\n'
@@ -843,7 +834,6 @@ def test_toml_semantic_round_trip_and_canonical_fixed_point():
     assert md.markdown_to_toml(md.toml_to_markdown(canonical)) == canonical
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")
 def test_toml_quoted_keys_and_nested_values_round_trip():
     source = (
         '"a.b" = { "sp ace" = "x|y", nested = { flag = false } }\n'
@@ -854,7 +844,6 @@ def test_toml_quoted_keys_and_nested_values_round_trip():
     assert md.toml_to_markdown(canonical) == document
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")
 def test_toml_rejects_datetime_and_non_finite_values():
     with pytest.raises(ValueError, match="outside the reversible"):
         md.toml_to_markdown("when = 2026-09-21T12:00:00Z\n")
@@ -866,14 +855,6 @@ def test_markdown_to_toml_rejects_null():
     document = md.structured_to_markdown({"value": None})
     with pytest.raises(ValueError, match="no null"):
         md.markdown_to_toml(document)
-
-
-def test_toml_reader_requires_python_311_when_tomllib_unavailable(monkeypatch):
-    monkeypatch.setattr(md, "tomllib", None)
-    monkeypatch.setattr(md, "_TOML_READER", [None])  # and no Node fallback
-    with pytest.raises(RuntimeError, match=r"3\.11.*Node 26\+"):
-        md.toml_to_markdown('x = 1\n')
-
 
 
 @pytest.mark.parametrize(

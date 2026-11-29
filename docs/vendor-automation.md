@@ -47,7 +47,7 @@ uv run pytest
 ## What a green run covers
 
 `resolve-vendor` runs `check`, then `recreate`, on one Python version.
-The primary `test` matrix and the independent `vendor-locked` job on Python 3.12
+The primary `test` matrix and the independent `vendor-locked` job on Python 3.15
 each verify the lock, load vendored `gh_identity.py` under `python -S`, and run
 the suite. Pages/Docker continue shipping checked-in bytes; nothing is written
 back to main.

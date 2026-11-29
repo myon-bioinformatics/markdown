@@ -1,11 +1,11 @@
 # Focused standard-library test discovery
 
-Run from this repository root with Python 3.11 or newer. These commands use
+Run from this repository root with Python 3.15 or newer. These commands use
 Python’s built-in test runner; no pip, uv sync, pytest or browser installation
 is needed for the listed checks. `-S` disables automatic `site` initialization.
 
 This standard-library runtime-compatibility lane is separate from the uv/pytest
-development workflow, which still requires Python 3.11 or newer. See the
+development workflow, which also requires Python 3.15 or newer. See the
 [runtime and development Python policy](../README.md#runtime-and-development-python-policy).
 
 ```sh
