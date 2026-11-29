@@ -673,10 +673,12 @@ def test_runtime_floor_runs_on_the_default_runner_without_skipping_behavior():
     assert job['strategy']['matrix'] == {'python': ['3.11', '3.12', '3.13', '3.14']}
     assert job['strategy']['fail-fast'] is False
     assert 'if' not in job and not job.get('continue-on-error', False)
-    behavior = [step for step in job['steps'] if 'run' in step]
-    assert len(behavior) == 1
-    assert behavior[0]['run'] == 'python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v'
-    assert 'if' not in behavior[0] and not behavior[0].get('continue-on-error', False)
+    (behavior,) = [step for step in job['steps'] if step.get('run') ==
+                   'python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v']
+    assert 'if' not in behavior and not behavior.get('continue-on-error', False)
+    (comparison,) = [step for step in job['steps'] if step.get('name') == 'Compare converter reports with Python 3.15']
+    assert comparison['if'] == "matrix.python == '3.12'"
+    assert not comparison.get('continue-on-error', False)
     ci = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
     assert ci['jobs']['test']['strategy']['matrix']['python-version'] == ['3.11', '3.12', '3.13', '3.14']
 
