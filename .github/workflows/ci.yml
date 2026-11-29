@@ -174,10 +174,10 @@ jobs:
         run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Verify enrolled GHI is stdlib-loadable
         run: python -S -c "import importlib.util; s=importlib.util.spec_from_file_location('vendored_ghi','vendor/gh_identity.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); assert hasattr(m,'capabilities')"
-      - name: Sync locked development environment
+      - name: Sync pytest for the TOML bridge tests
         shell: bash
         run: |
-          uv sync --locked --group dev --python "$(python -c 'import sys; print(sys.executable)')"
+          uv sync --locked --only-group pytest-only --python "$(python -c 'import sys; print(sys.executable)')"
           if [ "$RUNNER_OS" = "Windows" ]; then
             echo "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
           else
@@ -273,7 +273,7 @@ jobs:
       - name: Run Node-backed pytest slice
         env:
           NODE_PATH: ${{ github.workspace }}/tests/mirror/node_modules
-        run: uv run pytest -q tests/test_toml_node_fallback.py --junitxml=build/junit/node-${{ matrix.os }}-${{ matrix.node }}.xml
+        run: uv run --no-sync pytest -q tests/test_toml_node_fallback.py --junitxml=build/junit/node-${{ matrix.os }}-${{ matrix.node }}.xml
       - name: Require the complete non-skipped TOML slice
         shell: bash
         env:
