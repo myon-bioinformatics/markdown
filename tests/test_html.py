@@ -1282,3 +1282,10 @@ def test_attr_list_reads_a_trailing_heading_attribute():
     assert '<h2 id="P9">［事後構成］ P9</h2>' in html
     assert "<h3>Plain {x}</h3>" in html
     assert '<h1 id="t" class="big">T</h1>' in html
+
+
+def test_table_code_keeps_link_and_image_syntax_literal():
+    source = '| Example | Link |\n| --- | --- |\n| `[x](./a) ![p](./p) <tag>` | [go](./ok) |'
+    html = md.markdown_to_html(source)
+    assert '<td><code>[x](./a) ![p](./p) &lt;tag&gt;</code></td>' in html
+    assert '<td><a href="./ok">go</a></td>' in html
