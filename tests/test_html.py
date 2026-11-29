@@ -1124,7 +1124,7 @@ def readers():
 def test_markdown_facts_agree_with_js_renderers(readers, key, reader):
     files, texts, facts = readers
     mismatches = []
-    for path, text, theirs in zip(files, texts, facts[reader]):
+    for path, text, theirs in zip(files, texts, facts[reader], strict=True):
         a, b = normalized(key, ours(text)[key]), normalized(key, theirs[key])
         if a != b:
             mismatches.append(f"{path.relative_to(ROOT)}: only markdown.py {list((a - b).elements())[:2]}"
@@ -1136,7 +1136,7 @@ def test_markdown_facts_agree_with_js_renderers(readers, key, reader):
 def test_display_width_agrees_with_string_width(readers):
     expected = readers[2]["string-width"]
     actual = [md._display_width(text) for text in WIDTHS]
-    assert [(t, a, e) for t, a, e in zip(WIDTHS, actual, expected) if a != e] == []
+    assert [(t, a, e) for t, a, e in zip(WIDTHS, actual, expected, strict=True) if a != e] == []
 
 
 # An HTML comment with no closing "-->" runs to EOF for markdown-it and marked.
@@ -1176,7 +1176,7 @@ def test_comment_code_boundaries_agree_with_js_renderers():
     texts = [comment + "# After\n[a](https://after.example)\n![a](after.png)\n" for comment in comments]
     facts = js_facts(texts)
     for reader in ("markdown-it", "marked"):
-        for text, theirs in zip(texts, facts[reader]):
+        for text, theirs in zip(texts, facts[reader], strict=True):
             py = ours(text)
             for key in ("headings", "links", "images"):
                 assert normalized(key, py[key]) == normalized(key, theirs[key]), (reader, key, text)
