@@ -529,7 +529,7 @@ copy the file from GitHub; that copy does not need this uv project:
 ```sh
 uv sync --locked --group dev --python 3.11
 uv run pytest
-uv sync --locked --group dev --group frontend --python 3.11  # Gradio/Streamlit/Playwright tests
+uv sync --locked --group dev --group frontend-gradio --group frontend-streamlit --group frontend-browser --python 3.11  # opt-in frontends
 python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v
 ```
 
