@@ -126,7 +126,7 @@ def test_root_project_is_uv_installable_without_runtime_deps():
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     project = data["project"]
     assert project["name"] == "md-market"
-    assert project["requires-python"] == ">=3.15"
+    assert project["requires-python"] == ">=3.11"
     assert project["dependencies"] == []
     assert data["build-system"]["build-backend"] == "hatchling.build"
     requires = data["build-system"]["requires"]
@@ -682,11 +682,12 @@ def test_runtime_floor_runs_on_the_default_runner_without_skipping_behavior():
 
 def test_source_runtime_floor_matches_packaged_runtime_and_documentation():
     project = tomllib.loads((ROOT / 'pyproject.toml').read_text(encoding='utf-8'))
-    assert project['project']['requires-python'] == '>=3.15'
+    assert project['project']['requires-python'] == '>=3.11'
     readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-    assert 'source runtime requires Python 3.15 or newer' in readme
+    assert 'source runtime requires Python 3.11 or newer' in readme
+    assert 'Implementation and tests run on the newest Python' in readme
     discovery = (ROOT / 'docs/unittest-discovery.md').read_text(encoding='utf-8')
-    assert 'Run from this repository root with Python 3.15 or newer.' in discovery
+    assert 'Run from this repository root with Python 3.11 or newer (tested on the newest 3.x).' in discovery
 
 
 # ═══ · stdio cli ═════════════════════════════════════════════════════════════════════════════════════════

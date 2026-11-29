@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "md-market"
 version = "0.0.0"
 description = "Stdlib-only Markdown helpers"
-requires-python = ">=3.15"
+requires-python = ">=3.11"
 dependencies = []
 
 [dependency-groups]
@@ -24,7 +24,7 @@ frontend-browser = ["playwright>=1.64.0"]
 
 # Installed artifact is the stdlib-only markdown.py. uv manages contributor tools.
 [tool.uv]
-environments = ["sys_platform != 'emscripten' and python_version >= '3.15'"]
+environments = ["sys_platform != 'emscripten' and python_version >= '3.11'"]
 override-dependencies = [
   "pillow>=13.0.0",
   "safehttpx>=0.2.0",
@@ -32,10 +32,10 @@ override-dependencies = [
 ]
 
 [tool.uv.dependency-groups]
-dev = { requires-python = ">=3.15" }
-frontend-gradio = { requires-python = ">=3.15" }
-frontend-streamlit = { requires-python = ">=3.15" }
-frontend-browser = { requires-python = ">=3.15" }
+dev = { requires-python = ">=3.11" }
+frontend-gradio = { requires-python = ">=3.11" }
+frontend-streamlit = { requires-python = ">=3.11" }
+frontend-browser = { requires-python = ">=3.11" }
 
 [tool.hatch.build.targets.wheel]
 only-include = ["markdown.py"]
