@@ -324,11 +324,13 @@ Recorded 2026-11-24 at Markdown commit `583589b` with BrowserTestKit's `evidence
 
 🚫 Not in the GIF: the real-world page (vendored for parser benchmarks only, not redistribution). Firefox / WebKit not installed.
 
-🔁 Re-record (start `GRADIO_SERVER_PORT=7861 python demos/chat_ui_demo.py` first):
+🔁 Re-record (the 💬 chat demo on :7861, then the Pages tree as CI builds it: 📘 guide + icons, 🩺 diagnostics):
 
 ```sh
-python scripts/markdown_repository_diagnostics.py /tmp/site
-uv run --project ../BrowserTestKit --group pages --group browser python ../BrowserTestKit/tools/evidence_gif.py docs/evidence/browser.gif --serve /tmp/site --plan docs/evidence/browser.json --force
+GRADIO_SERVER_PORT=7861 uv run --locked --only-group frontend-gradio python demos/chat_ui_demo.py &
+uv run --no-project --with git+https://github.com/myon-bioinformatics/PySaiyanWeBoo python -c "import pysaiyanweboo as p; p.guide_site(site='/tmp/site', repository='myon-bioinformatics/markdown', **p.guide_inputs())"
+uv run --locked --only-group pages python scripts/markdown_repository_diagnostics.py /tmp/site
+uvx --from git+https://github.com/myon-bioinformatics/BrowserTestKit evidence-gif docs/evidence/browser.gif --serve /tmp/site --force   # 🧾 plan: browser.json
 ```
 
 ## Benchmark: how far does this get on real Markdown?
