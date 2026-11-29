@@ -10,11 +10,13 @@ requires-python = ">=3.11"
 dependencies = []
 
 [dependency-groups]
+# The shared diagnostics page (pysaiyanweboo.repository_diagnostics_page); move the pin with: uv lock --upgrade-package pysaiyanweboo
+pages = ["pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main"]
+pytest-only = ["pytest>=8.4.2"]
 dev = [
-  "pytest>=8.4.2",
+  { include-group = "pytest-only" },
   "PyYAML>=6.0.3",
-  # The shared diagnostics page (pysaiyanweboo.repository_diagnostics_page); move the pin with: uv lock --upgrade-package pysaiyanweboo
-  "pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main",
+  { include-group = "pages" },
 ]
 frontend-gradio = ["gradio>=6.30.0"]
 frontend-streamlit = ["streamlit>=1.66.0"]

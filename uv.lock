@@ -918,6 +918,12 @@ frontend-gradio = [
 frontend-streamlit = [
     { name = "streamlit" },
 ]
+pages = [
+    { name = "pysaiyanweboo" },
+]
+pytest-only = [
+    { name = "pytest" },
+]
 
 [package.group-requires-python]
 dev = ">=3.11"
@@ -942,6 +948,8 @@ frontend = [
 frontend-browser = [{ name = "playwright", marker = "python_full_version >= '3.11'", specifier = ">=1.64.0" }]
 frontend-gradio = [{ name = "gradio", marker = "python_full_version >= '3.11'", specifier = ">=6.30.0" }]
 frontend-streamlit = [{ name = "streamlit", marker = "python_full_version >= '3.11'", specifier = ">=1.66.0" }]
+pages = [{ name = "pysaiyanweboo", git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main" }]
+pytest-only = [{ name = "pytest", specifier = ">=8.4.2" }]
 
 [[package]]
 name = "mdurl"
