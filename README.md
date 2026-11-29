@@ -56,6 +56,16 @@ closure, and leaves all existing dependency groups, tests and CI unchanged.
 
 ## Quick use
 
+Browser implementations of `split_slides` can consume the named JSON cases in
+[`fixtures/contracts/slide-split.json`](fixtures/contracts/slide-split.json).
+Each case contains the Markdown `input` and the expected `level`, `title`, `body`
+and `content` for every slide. These cases are checked against this public API;
+consumers should pin the fixture's source commit instead of importing test code.
+They preserve the existing lexical fence behavior, YAML front matter, setext
+underlines and empty middle slides. Import limits and display layout belong to
+the consuming application. Change expected output only with an intentional API
+contract change.
+
 ```python
 import markdown as md_market
 
