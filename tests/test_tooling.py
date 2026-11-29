@@ -216,6 +216,15 @@ def test_split_slides_at_thematic_breaks() -> None:
     assert md.split_slides(whole) == [{"level": 1, "title": "A", "body": "text", "content": "# A\n\ntext"}]
 
 
+@pytest.mark.parametrize(
+    "case",
+    json.loads((ROOT / "fixtures/contracts/slide-split.json").read_text(encoding="utf-8"))["cases"],
+    ids=lambda case: case["id"],
+)
+def test_shared_slide_split_contract(case) -> None:
+    assert md.split_slides(case["input"]) == case["expected"]
+
+
 def test_builders_and_focused_html_markdown() -> None:
     assert md.make_link("Docs", "https://example.com") == "[Docs](https://example.com)"
     assert md.make_image("Alt", "a.png", "t") == '![Alt](a.png "t")'
