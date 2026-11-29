@@ -650,11 +650,11 @@ class RepositoryMetadataProducerTests(unittest.TestCase):
         evidence = {"status": "not_checked"}
         with mock.patch.object(diagnostics.RESOLVER, "resolve_public_github", return_value=evidence) as resolver:
             payload = diagnostics.build_payload(record, probe=False)
-            resolver.assert_called_once_with(diagnostics.REPOSITORY, ref="feature/example", path="README.md", probe=False)
+            resolver.assert_called_once_with(diagnostics.REPOSITORY, ref="feature/example", path="README.md", probe=False, opener=mock.ANY)
             self.assertIs(payload["metadata"], record)
             self.assertIs(payload["resolver"], evidence)
-        with mock.patch.object(diagnostics.RESOLVER, "resolve_public_github", side_effect=ValueError("ref must be a simple Git ref")):
-            self.assertEqual(diagnostics.build_payload(record)["resolver"]["reason"], "unsupported_ref")
+        detached = {**record, "head": {**record["head"], "branch": None}}
+        self.assertEqual(diagnostics.build_payload(detached)["resolver"]["reason"], "unsupported_ref")
 
 
 # ═══ · runtime workflow ══════════════════════════════════════════════════════════════════════════════════

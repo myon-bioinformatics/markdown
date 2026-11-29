@@ -18,6 +18,7 @@ on:
       - "scripts/markdown_repository_diagnostics.py"
       - "vendor/gh_identity.py"
       - "vendor/github_public_resolver.py"
+      - "vendor/cli_args.py"
       - "vendor.lock.json"
       - ".github/workflows/pages.yml"
   pull_request:
@@ -28,6 +29,7 @@ on:
       - "scripts/markdown_repository_diagnostics.py"
       - "vendor/gh_identity.py"
       - "vendor/github_public_resolver.py"
+      - "vendor/cli_args.py"
       - "vendor.lock.json"
       - ".github/workflows/pages.yml"
 
