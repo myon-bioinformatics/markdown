@@ -534,6 +534,7 @@ installable project's Python floor, so TOML is read with the standard `tomllib` 
 Implementation and tests run on the newest Python (3.15 today, following 3.x).
 Python 3.12 is confirmed on every change by a SHA-256 comparison of the converter
 report against the newest version (`python-result-parity`); 3.11 is declared, not re-tested.
+Recommended: the newest 3.x.
 The separate `runtime-compatibility` CI lane executes those checks with
 `python -S -m unittest`, without installing pytest or any third-party package.
 The uv project requires Python >=3.11 and has no runtime dependencies.
