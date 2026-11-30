@@ -32,6 +32,8 @@ on:
       - "vendor/cli_args.py"
       - "vendor.lock.json"
       - ".github/workflows/pages.yml"
+  schedule:
+    - cron: "6 18 * * 1"   # 🔁 weekly: the guide follows PySaiyanWeBoo@main and the code its 🧩 機能一覧 reads
 
 permissions:
   contents: read
