@@ -1,6 +1,6 @@
 name: Pages
 
-# Publishes the usage guide: docs/guide.page.json (a web-ui-page/1 spec, data only, with 🎞 GIF demo / 🧩 features
+# Publishes the usage guide: docs/guide.page.json (a pswb-page/1 spec, data only, with 🎞 GIF demo / 🧩 features
 # tabs) and the repository diagnostics (scripts/markdown_repository_diagnostics.py). The parent's reusable workflow
 # renders both with the PySaiyanWeBoo commit pinned there. Pull requests build the site (an invalid spec fails there);
 # only main deploys.
