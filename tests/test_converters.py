@@ -1271,6 +1271,17 @@ def test_email_unknown_charset_falls_back_to_replacement_decoding() -> None:
     assert md.email_to_markdown(raw).endswith("\nhello\n")
 
 
+@pytest.mark.parametrize("header", ["Message-ID", "References", "In-Reply-To"])
+def test_email_summary_ignores_threading_header_with_obsolete_domain(header: str) -> None:
+    message = "Subject: Report\r\n\r\nBody\r\n"
+    expected = md.email_to_markdown(message)
+    assert expected.startswith("# Report\n")
+    assert expected.endswith("\nBody\n")
+    threaded = f"{header}: <T@[ x]>\r\n{message}"
+    assert md.email_to_markdown(threaded) == expected
+    assert md.email_to_markdown(threaded.encode("ascii")) == expected
+
+
 def test_email_without_subject() -> None:
     assert md.email_to_markdown("From: a@example.com\n\nbody\n").startswith("# (no subject)\n")
 
