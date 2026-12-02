@@ -564,7 +564,7 @@ still cap below current PyPI releases (remove each line when the cap is gone):
 Playwright still caps `pyee<15`; on Python 3.11 the lock stays at pyee 13.0.1 because
 newer pyee releases require Python 3.12+. No override is applied for pyee.
 
-CI pins astral-sh/setup-uv to full commit 68559e99cc807c1eb7e9238fd43a15bba460eec2
+CI pins astral-sh/setup-uv to full commit 2a39bcff78b189a5800d31cfcf0205c7a3e8381e
 (v10.3.3) and installs uv version latest. Every other action, including those
 from the actions organization, is also pinned to a full commit SHA with its
 release tag as a comment. Setup actions using Node 24 require runner
