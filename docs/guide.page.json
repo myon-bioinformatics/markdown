@@ -125,6 +125,24 @@
                   ]
                 }
               ]
+            },
+            {
+              "type": "section",
+              "title": "🧱 リッチなMarkdownを描画する",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "図の構造・配色・カード・矢印はascii_artistなどの生成元が担当。Markdownは明示的に登録された描画関数へフェンス本文を渡す。未登録ならコードブロックのまま。任意HTML許可・自動インポートは行わない。"
+                },
+                {
+                  "type": "output",
+                  "text": "from ascii_artist import flow_markdown, flow_fence_html, flow_fragment_css\nimport markdown as md\nsource = flow_markdown(spec)  # spec は呼び出し側が構築\nbody = md.markdown_to_html(source, fence_renderers={\"ascii-flow\": flow_fence_html})\nhtml = \"<style>\" + flow_fragment_css() + \"</style>\" + body"
+                },
+                {
+                  "type": "text",
+                  "text": "この例は対応するascii_artistが必要。Markdown単体の標準ライブラリ実行は従来どおり。"
+                }
+              ]
             }
           ]
         },

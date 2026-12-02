@@ -1,7 +1,11 @@
 """Generic fenced-block delegation; Markdown does not own producer schemas."""
 import html
 import json
+import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 import markdown as md
 
@@ -78,6 +82,46 @@ class FenceRendererTests(unittest.TestCase):
         self.assertIn("<figure>", md.markdown_to_html(
             source, fence_renderers={"custom": lambda body: "<figure>" + body + "</figure>"}))
         self.assertIn("<pre><code", md.markdown_to_html(source))
+
+
+    @unittest.skipUnless(os.environ.get("ASCII_ARTIST_TEST_FILE"), "explicit producer fixture not supplied")
+    def test_real_ascii_artist_markdown_and_temporary_stream(self):
+        """Run the actual pinned producer and consumer without site packages."""
+        root = Path(__file__).resolve().parents[1]
+        producer = Path(os.environ["ASCII_ARTIST_TEST_FILE"]).resolve()
+        self.assertTrue(producer.is_file(), producer)
+        code = '''
+import hashlib, json, sys, tempfile
+from pathlib import Path
+root, producer = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path[:0] = [str(root), str(producer.parent)]
+import markdown as md
+import ascii_artist as aa
+assert Path(md.__file__).resolve() == root / "markdown.py"
+assert Path(aa.__file__).resolve() == producer
+spec = {"title": "責務の分離", "connector": "both", "align": "start",
+        "sources": [{"title": "QueRyu", "note": "取得・保管"}],
+        "steps": [{"title": "CCCC", "note": "<script> & 検証"},
+                  {"title": "TalkCompress", "note": "圧縮戦略"}]}
+with tempfile.SpooledTemporaryFile(max_size=32, mode="w+b") as stream:
+    stream.write(json.dumps(spec, ensure_ascii=False).encode())
+    stream.seek(0)
+    source = aa.flow_markdown(json.load(stream))
+with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as stream:
+    stream.write(source)
+    stream.seek(0)
+    body = md.markdown_to_html(stream.read(), fence_renderers={"ascii-flow": aa.flow_fence_html})
+assert body.rstrip("\\n") == aa.flow_html(spec)
+assert "<script>" not in body and "&lt;script&gt;" in body
+assert 'data-flow-connector="both"' in body and 'data-flow-align="start"' in body
+assert 'content:"↓↑"' in aa.flow_fragment_css(theme="modern")
+assert "<pre><code" in md.markdown_to_html(source)
+print(hashlib.sha256(body.encode()).hexdigest())
+'''
+        run = subprocess.run([sys.executable, "-I", "-S", "-c", code, str(root), str(producer)],
+                             capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertRegex(run.stdout.strip(), r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":
