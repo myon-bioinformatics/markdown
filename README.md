@@ -102,6 +102,42 @@ print(md_market.markdown_to_kramdown("# Title {#intro .hero}"))
 
 
 
+## Rich Markdown: producer-owned diagram rendering
+
+Markdown does not construct a second diagram layout. A producer such as
+[ascii_artist](https://github.com/myon-bioinformatics/ascii_artist) owns the
+structure, validation, HTML and component CSS. Pass a trusted rendering
+function explicitly when converting Markdown:
+
+```python
+import markdown as md
+from ascii_artist import flow_markdown, flow_fence_html, flow_fragment_css
+
+spec = {"title": "責務の分離", "connector": "both", "align": "start",
+        "sources": [{"title": "QueRyu", "note": "取得・保管"}],
+        "steps": [{"title": "CCCC", "note": "バイト変換・検証"},
+                  {"title": "TalkCompress", "note": "圧縮戦略"}]}
+source = "# Architecture\n\n" + flow_markdown(spec)
+body = md.markdown_to_html(source, fence_renderers={"ascii-flow": flow_fence_html})
+html = "<style>" + flow_fragment_css(theme="modern") + "</style>\n" + body
+```
+
+The `ascii-flow` fence is the transport format defined by ascii_artist.
+Without a registered callback it remains escaped code; Mermaid remains an
+alternative for platforms with Mermaid support. The caller can read/write
+the Markdown using existing strings, paths, temporary files, or QueRyu cache,
+without this library needing to know which storage was used.
+Only a complete fence with exactly the registered language delegates; invalid
+producer data raises the producer error. Callback HTML is trusted by the
+caller, not a generic raw-HTML opt-in. Block IAL is supported; combining
+nonempty callbacks with `raw_html=True` is deliberately rejected so entity
+rewrites cannot modify the producer HTML.
+
+This optional example requires a revision of ascii_artist providing
+`flow_markdown`, `flow_fence_html`, and `flow_fragment_css`; neither
+library imports the other automatically or adds a runtime dependency.
+
+
 ## Distribution and vendoring names
 
 This repository intentionally separates the **vendored filename** from the planned **PyPI/import name**.
