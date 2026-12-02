@@ -277,7 +277,9 @@ utilities, not a CommonMark parser or an LLM summarizer:
 
 - extract_section selects one ATX heading and its nested children.
 - strip_prose_keep_structure keeps headings, lists, blockquotes, thematic breaks,
-  and fenced code while dropping ordinary prose lines.
+  pipe tables, complete display math and fenced code while dropping ordinary prose lines.
+- extract_display_math finds complete standalone display math with source and line ranges;
+  it does not render TeX.
 - minify_markdown removes optional HTML comments and collapses excessive blank
   lines without converting Markdown.
 - safe_truncate enforces a character limit and closes an open code fence when
