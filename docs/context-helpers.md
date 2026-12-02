@@ -8,7 +8,11 @@ not a CommonMark parser and not a summarizer.
   one ATX heading and its nested children, stopping at the next heading at the
   same or a higher level.
 - strip_prose_keep_structure(content) keeps headings, lists, blockquotes,
-  thematic breaks, and fenced code while dropping ordinary prose lines. It does
+  thematic breaks, recognized pipe tables, complete standalone display math,
+  and fenced code while dropping ordinary prose lines.
+- extract_display_math(content) returns complete standalone `$$ ... $$` or
+  `\[ ... \]` blocks with original source and inclusive one-based line ranges.
+  It does not render TeX or infer mathematical meaning. It does
   not call an LLM or summarize text.
 - minify_markdown(content, strip_html=True) removes HTML comments when
   requested, collapses runs of blank lines, and strips surrounding whitespace.

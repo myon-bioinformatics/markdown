@@ -29,6 +29,7 @@ __all__ = [
     "table_of_contents",
     "extract_section",
     "strip_prose_keep_structure",
+    "extract_display_math",
     "minify_markdown",
     "safe_truncate",
     "inventory",
@@ -1174,18 +1175,70 @@ def extract_section(
     return result
 
 
+def extract_display_math(content: str) -> list[dict[str, Any]]:
+    """Find complete standalone $$...$$ or \\[...\\] display math blocks.
+
+    Delimiters occupy their own lines, or wrap a whole single line.
+    Source and one-based inclusive line numbers are preserved; this is a
+    lexical extractor, not a TeX renderer. Fenced code, inline code and
+    HTML comments do not open or close display math.
+    """
+    lines = content.splitlines()
+    live = _live_text(content).splitlines()
+    blocks = []
+    start = None
+    opening = closing = ""
+    pairs = {"$$": "$$", r"\[": r"\]"}
+    for i, line in enumerate(live):
+        marker = line.strip()
+        if start is not None:
+            if marker == closing:
+                blocks.append({"start_line": start + 1, "end_line": i + 1,
+                               "delimiter": opening,
+                               "source": "\n".join(lines[start:i+1])})
+                start = None
+            continue
+        if marker in pairs:
+            start, opening, closing = i, marker, pairs[marker]
+            continue
+        for op, cl in pairs.items():
+            if (marker.startswith(op) and marker.endswith(cl)
+                    and len(marker) > len(op) + len(cl)):
+                blocks.append({"start_line": i + 1, "end_line": i + 1,
+                               "delimiter": op, "source": lines[i]})
+                break
+    return blocks
+
+
 def strip_prose_keep_structure(content: str) -> str:
     """Keep Markdown structure while dropping ordinary prose lines.
 
-    Headings, lists, blockquotes, thematic breaks, and complete fenced code
-    blocks are preserved verbatim. Lines inside a fenced block are always
+    Headings, lists, blockquotes, thematic breaks, pipe tables, complete
+    standalone display math and fenced code blocks are preserved verbatim.
+    Lines inside a fenced block are always
     retained, including prose-looking lines. This is a deterministic
     extraction heuristic, not a summarizer.
     """
     kept: list[str] = []
     active_fence: str | None = None
+    lines = content.splitlines()
+    live = _live_text(content).splitlines()
+    structural = {i for block in extract_display_math(content)
+                  for i in range(block['start_line'] - 1, block['end_line'])}
+    # Use the same pipe-table recognizer as the converter. Mask code and
+    # comments first so examples are not mistaken for actual tables.
+    i = 0
+    while i < len(live):
+        if i not in structural and i + 1 not in structural and _is_table_start(live, i):
+            structural.update((i, i + 1))
+            i += 2
+            while i < len(live) and i not in structural and _looks_like_table_row(live[i]):
+                structural.add(i)
+                i += 1
+        else:
+            i += 1
 
-    for line in content.splitlines():
+    for index, line in enumerate(lines):
         fence = _FENCE_RE.match(line)
         if active_fence is not None:
             kept.append(line)
@@ -1196,6 +1249,10 @@ def strip_prose_keep_structure(content: str) -> str:
         if fence:
             kept.append(line)
             active_fence = fence.group(1)
+            continue
+
+        if index in structural:
+            kept.append(line)
             continue
 
         if not line.strip():
