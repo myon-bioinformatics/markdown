@@ -112,9 +112,20 @@ jobs:
           rm -f build/shared/xprobe.py
           curl -fsSLo build/shared/xprobe.py.tmp "https://raw.githubusercontent.com/myon-bioinformatics/xprobe/$XPROBE_COMMIT/xprobe.py"
           mv build/shared/xprobe.py.tmp build/shared/xprobe.py
+      - name: Fetch exact ascii_artist producer fixture for integration
+        env:
+          ASCII_ARTIST_COMMIT: fe15d1f98119b14eee79aeaecfc624378af20f61
+          ASCII_ARTIST_BLOB: 0af0dc8d18a2f3b961d67649490966b041f2ad7a
+        run: |
+          set -euo pipefail
+          mkdir -p build/shared
+          curl -fsSLo build/shared/ascii_artist.py.tmp "https://raw.githubusercontent.com/myon-bioinformatics/ascii_artist/$ASCII_ARTIST_COMMIT/ascii_artist.py"
+          test "$(git hash-object --no-filters build/shared/ascii_artist.py.tmp)" = "$ASCII_ARTIST_BLOB"
+          mv build/shared/ascii_artist.py.tmp build/shared/ascii_artist.py
       - name: Run pytest
         env:
           PYTHONPATH: build/shared
+          ASCII_ARTIST_TEST_FILE: build/shared/ascii_artist.py
           FAILURE_EVIDENCE_DIR: build/controlled-failure
         run: uv run pytest -q --junitxml=build/junit/pytest-${{ matrix.python-version }}.xml
       - name: Preserve raw JUnit

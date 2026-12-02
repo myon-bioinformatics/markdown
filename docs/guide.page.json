@@ -53,7 +53,7 @@
                 {
                   "type": "card",
                   "title": "🔁 Markdown → HTML",
-                  "text": "ファイルの代わりに - で標準入力を読みます。",
+                  "text": "ファイルの代わりに - で標準入力を読みます。 入力は練習用の1行です。出力の hi が h1 の開始・終了タグで囲まれていれば、見出しへの変換を確認できます。この例では HTML ファイルには保存しません。",
                   "blocks": [
                     {
                       "type": "output",
@@ -123,6 +123,24 @@
                       "text": "import markdown as md\n\ntext = \"<think>draft</think>\\n# Result\\nReady.\"\nprint(md.compact_llm_output(text, max_code_lines=10))"
                     }
                   ]
+                }
+              ]
+            },
+            {
+              "type": "section",
+              "title": "🧱 リッチなMarkdownを描画する",
+              "blocks": [
+                {
+                  "type": "text",
+                  "text": "図の構造・配色・カード・矢印はascii_artistなどの生成元が担当。Markdownは明示的に登録された描画関数へフェンス本文を渡す。未登録ならコードブロックのまま。任意HTML許可・自動インポートは行わない。"
+                },
+                {
+                  "type": "output",
+                  "text": "from ascii_artist import flow_markdown, flow_fence_html, flow_fragment_css\nimport markdown as md\nsource = flow_markdown(spec)  # spec は呼び出し側が構築\nbody = md.markdown_to_html(source, fence_renderers={\"ascii-flow\": flow_fence_html})\nhtml = \"<style>\" + flow_fragment_css() + \"</style>\" + body"
+                },
+                {
+                  "type": "text",
+                  "text": "この例は対応するascii_artistが必要。Markdown単体の標準ライブラリ実行は従来どおり。"
                 }
               ]
             }
