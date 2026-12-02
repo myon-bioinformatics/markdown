@@ -150,7 +150,7 @@ def test_reference_detection_preserves_quotes_and_rejects_unreviewed_pins(
 # ═══ · ci python setup ═══════════════════════════════════════════════════════════════════════════════════
 # Stdlib-only contracts for CI Python selection and preserved baselines.
 
-SETUP_UV = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d"
+SETUP_UV = "astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e"
 JOBS = {
     "ci.yml": {
         "resolve-vendor": "3.15",
