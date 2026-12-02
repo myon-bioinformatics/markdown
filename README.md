@@ -122,6 +122,35 @@ body = md.markdown_to_html(source, fence_renderers={"ascii-flow": flow_fence_htm
 html = "<style>" + flow_fragment_css(theme="modern") + "</style>\n" + body
 ```
 
+The same generic callback entry point handles bounded numeric-axis figures;
+Markdown does not need a figure-specific renderer or a direct dependency on
+ascii_artist:
+
+~~~python
+from ascii_artist import axis_markdown, axis_fence_html
+
+recorded = {
+    "schema": "ascii-artist-axis/1",
+    "title": "Recorded interval and candidates",
+    "min": 0, "max": 150,
+    "direction": "ltr", "align": "center",
+    "rows": [
+        {"label": "Range", "segments": [{"from": 0, "to": 100}]},
+        {"label": "Candidates", "markers": [
+            {"value": 20, "tone": "success", "symbol": "dot"},
+            {"value": 70, "tone": "warning", "symbol": "ring"},
+            {"value": 130, "tone": "danger", "symbol": "cross"}]}
+    ]
+}
+source = axis_markdown(recorded)
+rendered = md.markdown_to_html(source, fence_renderers={"ascii-axis": axis_fence_html})
+~~~
+
+The figure producer validates its own JSON (including duplicate keys and finite
+coordinates), and emits escaped, script-free SVG. The Markdown utility simply
+delegates complete exact-language fences. File paths, stdin and cache references
+are resolved by callers before supplying the Markdown or JSON source.
+
 The `ascii-flow` fence is the transport format defined by ascii_artist.
 Without a registered callback it remains escaped code; Mermaid remains an
 alternative for platforms with Mermaid support. The caller can read/write
