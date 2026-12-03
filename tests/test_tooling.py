@@ -401,7 +401,9 @@ def _workflow():
 def test_ci_verifies_lock_without_promote_or_update():
     ci = _workflow()
     assert {"push", "pull_request"} <= set(ci["on"])
-    assert "schedule" not in ci["on"]
+    assert ci["on"]["schedule"] == [{"cron": "27 21 * * *"}]
+    assert ci["jobs"]["changes"]["if"] == "github.event_name != 'schedule'"
+    assert ci["jobs"]["follow-main"]["if"] == "github.event_name == 'schedule'"
     assert "vendor-mode" not in (ROOT / WORKFLOW).read_text(encoding="utf-8")
     jobs = ci["jobs"]
     resolve = jobs["resolve-vendor"]["steps"]
