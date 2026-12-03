@@ -202,7 +202,7 @@ class CiPythonSetupTests(unittest.TestCase):
         locked = fleet.workflow_job(ROOT, "vendor-locked")
         self.assertRegex(locked, r"python-version:\s*\n\s*- '3\.15'")
         self.assertIn("name: locked-junit-py${{ matrix.python-version }}", locked)
-        self.assertIn("uv sync --locked --group dev", locked)
+        self.assertIn("uv run --locked --group dev pytest", locked)
         self.assertIn("independent `vendor-locked` job on Python 3.15", (ROOT / "docs/vendor-automation.md").read_text(encoding="utf-8"))
 
 
@@ -268,6 +268,7 @@ def test_actionlint_is_consolidated_in_ci():
     assert "needs.changes.result != 'success'" in lint
     assert "needs.changes.outputs.workflow_changed != 'false'" in lint
     assert "reusable-actionlint.yml@main" in lint
+    assert "enforce-rfp: true" in lint
     assert "contents: read" in lint
     assert ": write" not in lint
     assert "github.event_name != 'schedule'" in lint
