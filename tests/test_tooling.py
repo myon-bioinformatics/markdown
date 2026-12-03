@@ -667,16 +667,21 @@ class RepositoryMetadataProducerTests(unittest.TestCase):
 # Keep dependency-free runtime coverage aligned with the supported Python floor.
 
 def test_runtime_floor_runs_on_the_default_runner_without_skipping_behavior():
-    workflow = yaml.safe_load((ROOT / '.github/workflows/runtime-compatibility.yml').read_text())
-    job = workflow['jobs']['runtime']
-    assert job['runs-on'] == 'ubuntu-latest'
-    assert job['strategy']['matrix'] == {'python': ['3.15']}
-    assert job['strategy']['fail-fast'] is False
-    assert 'if' not in job and not job.get('continue-on-error', False)
-    (behavior,) = [step for step in job['steps'] if step.get('run') ==
-                   'python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v']
-    assert 'if' not in behavior and not behavior.get('continue-on-error', False)
+    assert not (ROOT / '.github/workflows/runtime-compatibility.yml').exists()
     ci = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+    job = ci['jobs']['runtime']
+    assert job['uses'].endswith('/reusable-stdlib-runtime.yml@main')
+    assert job['permissions'] == {'contents': 'read'}
+    assert job['with']['python-versions'] == '["3.15"]'
+    assert 'extra-runners' not in job['with']
+    assert job['with']['commands'] == 'python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v'
+    assert 'if' not in job and 'continue-on-error' not in job
+    assert ci['jobs']['changes']['if'] == "github.event_name != 'schedule'"
+    assert ci['jobs']['follow-main']['if'] == "github.event_name == 'schedule'"
+    handoff = ci['jobs']['runtime-log-handoff']
+    assert handoff['needs'] == 'runtime'
+    assert handoff['with']['log-only'] is True
+    assert handoff['with']['producer-failed'] == "${{ contains(needs.*.result, 'failure') }}"
     assert ci['jobs']['test']['strategy']['matrix']['python-version'] == ['3.15']
 
 

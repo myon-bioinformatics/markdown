@@ -157,9 +157,6 @@ JOBS = {
         "test": "${{ matrix.python-version }}",
         "frontend-mock-pytest-latest": "3.15",
         "vendor-locked": "${{ matrix.python-version }}"
-    },
-    "runtime-compatibility.yml": {
-        "runtime": "${{ matrix.python }}"
     }
 }
 EXPECTED_REPORTS = [
