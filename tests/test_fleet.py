@@ -252,3 +252,13 @@ class ScriptsDescribeThemselves(unittest.TestCase):
     def test_no_top_level_vendor_package_imports(self):
         # 📦 vendored modules load by path under a repo-unique name (cli_args README: Loading a vendored copy)
         self.assertEqual(fleet.check_no_vendor_package_imports(ROOT), [])
+
+
+def test_shared_failure_handoff_declarations():
+    # Repository-specific expectations using the existing shared job reader.
+    job = fleet.workflow_job(ROOT, "failure-identity")
+    assert "    needs: [changes, resolve-vendor, test, frontend-mock-pytest-latest, vendor-locked]" in job
+    assert "    if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure')) }}" in job
+    assert "      producer-failed: ${{ contains(needs.*.result, 'failure') }}" in job
+    assert "      contents: read" in job
+    assert "      actions: read" in job
