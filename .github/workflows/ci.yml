@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "27 21 * * *"  # 🔁 follow-main
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -45,6 +47,7 @@ jobs:
 
   changes:
     name: Change detection
+    if: github.event_name != 'schedule'
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-change-detection.yml@main
     with:
       # README round-trip and fixture benchmarks consume these as test inputs.
@@ -297,3 +300,39 @@ jobs:
         retention-days: 14
     name: Vendor locked baseline
     timeout-minutes: 20
+
+  # Preserve the isolated stdlib contract on the existing automatic schedule.
+  runtime:
+    permissions:
+      contents: read
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-stdlib-runtime.yml@main
+    with:
+      python-versions: '["3.15"]'
+      timeout-minutes: 30
+      commands: python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v
+
+  runtime-log-handoff:
+    needs: runtime
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-junit-identity.yml@main
+    with:
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
+      log-only: true
+      expected-reports: '[]'
+      output-artifact: runtime-log-identity
+      commit-sha: ${{ github.sha }}
+
+  # 🔁 own sources follow main: on schedule, take main of own repositories and push to main
+  follow-main:
+    if: github.event_name == 'schedule'
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-follow-main.yml@main
+    permissions:
+      contents: write
+    with:
+      node-version: "26"
+      check: |
+        mkdir -p build/shared && curl -fsSLo build/shared/xprobe.py https://raw.githubusercontent.com/myon-bioinformatics/xprobe/main/xprobe.py
+        PYTHONPATH=build/shared uv run --locked pytest -q
