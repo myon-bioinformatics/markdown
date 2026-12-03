@@ -79,9 +79,11 @@ class FrontendNanoTests(unittest.TestCase):
         self.assertIn('--group frontend-gradio --group frontend-streamlit ', block)
         self.assertIn('uv run --no-sync pytest -q', block)
         self.assertIn('scripts/check_frontend_slice.py all', block)
+        self.assertIn('scripts/ci_checks.py frontend-env', block)
         self.assertIn('if-no-files-found: error', block)
         self.assertNotIn('playwright install', block)
-        self.assertIn('for framework in ("gradio", "streamlit"):', block)
+        ci_checks = (ROOT / 'scripts/ci_checks.py').read_text()
+        self.assertIn('for framework in ("gradio", "streamlit"):', ci_checks)
         for frontend in checker.EXPECTED:
             self.assertIn(f'tests/frontend/test_{frontend}.py', block)
         self.assertNotIn('workflow_dispatch:', workflow)
@@ -384,12 +386,7 @@ def test_tracked_bytes_rejects_incomplete_inventory(monkeypatch):
 
 WORKFLOW = ".github/workflows/ci.yml"
 VENDOR_SYNC_PIN = "main"  # 🔁 own sources follow main (2026-11-28)
-GHI_LOAD_COMMAND = (
-    'python -S -c "import importlib.util; '
-    "s=importlib.util.spec_from_file_location('vendored_ghi','vendor/gh_identity.py'); "
-    'm=importlib.util.module_from_spec(s); s.loader.exec_module(m); '
-    "assert hasattr(m,'capabilities')\""
-)
+GHI_LOAD_COMMAND = "python -S scripts/ci_checks.py verify-ghi"
 
 
 def _workflow():

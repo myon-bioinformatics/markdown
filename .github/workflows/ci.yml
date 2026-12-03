@@ -105,16 +105,7 @@ jobs:
       - name: Verify checked-in vendor copies
         run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Verify enrolled GHI is stdlib-loadable
-        run: python -S -c "import importlib.util; s=importlib.util.spec_from_file_location('vendored_ghi','vendor/gh_identity.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); assert hasattr(m,'capabilities')"
-      - name: Sync locked development environment
-        shell: bash
-        run: |
-          uv sync --locked --group dev --python "$(python -c 'import sys; print(sys.executable)')"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            echo "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
-          else
-            echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          fi
+        run: python -S scripts/ci_checks.py verify-ghi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
@@ -123,28 +114,18 @@ jobs:
       - name: Fetch xprobe JUnit importer from main
         env:
           XPROBE_COMMIT: main  # 🔁 own sources follow main
-        run: |
-          set -euo pipefail
-          mkdir -p build/shared
-          rm -f build/shared/xprobe.py
-          curl -fsSLo build/shared/xprobe.py.tmp "https://raw.githubusercontent.com/myon-bioinformatics/xprobe/$XPROBE_COMMIT/xprobe.py"
-          mv build/shared/xprobe.py.tmp build/shared/xprobe.py
+        run: python -S scripts/ci_checks.py fetch-xprobe
       - name: Fetch exact ascii_artist producer fixture for integration
         env:
           ASCII_ARTIST_COMMIT: fe15d1f98119b14eee79aeaecfc624378af20f61
           ASCII_ARTIST_BLOB: 0af0dc8d18a2f3b961d67649490966b041f2ad7a
-        run: |
-          set -euo pipefail
-          mkdir -p build/shared
-          curl -fsSLo build/shared/ascii_artist.py.tmp "https://raw.githubusercontent.com/myon-bioinformatics/ascii_artist/$ASCII_ARTIST_COMMIT/ascii_artist.py"
-          test "$(git hash-object --no-filters build/shared/ascii_artist.py.tmp)" = "$ASCII_ARTIST_BLOB"
-          mv build/shared/ascii_artist.py.tmp build/shared/ascii_artist.py
+        run: python -S scripts/ci_checks.py fetch-ascii-artist
       - name: Run pytest
         env:
           PYTHONPATH: build/shared
           ASCII_ARTIST_TEST_FILE: build/shared/ascii_artist.py
           FAILURE_EVIDENCE_DIR: build/controlled-failure
-        run: uv run pytest -q --junitxml=build/junit/pytest-${{ matrix.python-version }}.xml
+        run: uv run --locked --group dev pytest -q --junitxml=build/junit/pytest-${{ matrix.python-version }}.xml
       - name: Preserve raw JUnit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -187,27 +168,10 @@ jobs:
           # Pull requests restore the cache and never write it; only main saves it.
           save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           prune-cache: true
-      - name: Sync locked frontend test environment
-        shell: bash
-        run: |
-          uv sync --locked --group dev --group frontend-gradio --group frontend-streamlit --python "$(python -c 'import sys; print(sys.executable)')"
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-          uv run --no-sync pytest --version
       - name: Require the combined frontend environment
-        run: |
-          .venv/bin/python - <<'PYTHON'
-          import importlib.util
-          import shutil
-          for framework in ("gradio", "streamlit"):
-              assert importlib.util.find_spec(framework) is not None
-          assert shutil.which("curl"), "curl is required; do not silently skip HTTP tests"
-          PYTHON
+        run: uv run --locked --group dev --group frontend-gradio --group frontend-streamlit python scripts/ci_checks.py frontend-env
       - name: Run all existing browser-free wiring tests together
-        run: |
-          uv run --no-sync pytest -q \
-            tests/frontend/test_gradio.py \
-            tests/frontend/test_streamlit.py \
-            --junitxml=build/junit/frontend-all.xml
+        run: uv run --no-sync pytest -q tests/frontend/test_gradio.py tests/frontend/test_streamlit.py --junitxml=build/junit/frontend-all.xml
       - name: Require all seven tests with zero skips
         run: python -S scripts/check_frontend_slice.py all build/junit/frontend-all.xml
       - name: Preserve frontend JUnit
@@ -225,6 +189,8 @@ jobs:
     permissions:
       contents: read
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
+    with:
+      enforce-rfp: true
 
   failure-identity:
     needs: [changes, resolve-vendor, test, frontend-mock-pytest-latest, vendor-locked, actionlint, python-result-parity]
@@ -278,30 +244,16 @@ jobs:
       run: |
         python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
     - name: Verify enrolled GHI is stdlib-loadable
-      run: python -S -c "import importlib.util; s=importlib.util.spec_from_file_location('vendored_ghi','vendor/gh_identity.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); assert hasattr(m,'capabilities')"
-    - name: Sync locked development environment
-      shell: bash
-      run: |
-        uv sync --locked --group dev --python "$(python -c 'import sys; print(sys.executable)')"
-        if [ "$RUNNER_OS" = "Windows" ]; then
-          echo "$PWD/.venv/Scripts" >> "$GITHUB_PATH"
-        else
-          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
-        fi
+      run: python -S scripts/ci_checks.py verify-ghi
     - name: Fetch xprobe JUnit importer from main
       env:
         XPROBE_COMMIT: main  # 🔁 own sources follow main
-      run: |
-        set -euo pipefail
-        mkdir -p build/shared
-        rm -f build/shared/xprobe.py
-        curl -fsSLo build/shared/xprobe.py.tmp "https://raw.githubusercontent.com/myon-bioinformatics/xprobe/$XPROBE_COMMIT/xprobe.py"
-        mv build/shared/xprobe.py.tmp build/shared/xprobe.py
+      run: python -S scripts/ci_checks.py fetch-xprobe
     - name: Run pytest
       env:
         PYTHONPATH: build/shared
         FAILURE_EVIDENCE_DIR: build/controlled-failure
-      run: uv run pytest -q --junitxml=build/junit/pytest-${{ matrix.python-version }}.xml
+      run: uv run --locked --group dev pytest -q --junitxml=build/junit/pytest-${{ matrix.python-version }}.xml
     - name: Preserve raw JUnit
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -353,6 +305,4 @@ jobs:
       contents: write
     with:
       node-version: "26"
-      check: |
-        mkdir -p build/shared && curl -fsSLo build/shared/xprobe.py https://raw.githubusercontent.com/myon-bioinformatics/xprobe/main/xprobe.py
-        PYTHONPATH=build/shared uv run --locked pytest -q
+      check: python -S scripts/ci_checks.py follow-main-check
