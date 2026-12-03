@@ -14,7 +14,6 @@ on:
       - "markdown.py"
       - "tests/test_formal_bridge.py"
       - ".github/workflows/lean-verification.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
