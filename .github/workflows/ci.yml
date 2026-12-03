@@ -58,10 +58,6 @@ jobs:
           persist-credentials: false
       - name: Verify checked-in vendor copies
         run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
-      - name: Recreate locked vendor files from GitHub
-        shell: bash
-        run: |
-          python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
 
   changes:
     name: Change detection
@@ -276,8 +272,7 @@ jobs:
         path: .vendor-sync-tools
         ref: main
         persist-credentials: false
-    - name: Verify checked-in vendor copies
-      run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
+    # recreate verifies the checkout before and after fetching the locked snapshot.
     - name: Recreate locked vendor files from GitHub
       shell: bash
       run: |
