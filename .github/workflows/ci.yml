@@ -223,8 +223,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  actionlint:
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (needs.changes.result != 'success' || needs.changes.outputs.workflow_changed != 'false') }}
+    permissions:
+      contents: read
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-actionlint.yml@main
+
   failure-identity:
-    needs: [changes, resolve-vendor, test, frontend-mock-pytest-latest, vendor-locked]
+    needs: [changes, resolve-vendor, test, frontend-mock-pytest-latest, vendor-locked, actionlint, python-result-parity]
     if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
       contents: read

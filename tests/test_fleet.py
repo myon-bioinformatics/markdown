@@ -254,8 +254,20 @@ class ScriptsDescribeThemselves(unittest.TestCase):
 def test_shared_failure_handoff_declarations():
     # Repository-specific expectations using the existing shared job reader.
     job = fleet.workflow_job(ROOT, "failure-identity")
-    assert "    needs: [changes, resolve-vendor, test, frontend-mock-pytest-latest, vendor-locked]" in job
+    assert "    needs: [changes, resolve-vendor, test, frontend-mock-pytest-latest, vendor-locked, actionlint, python-result-parity]" in job
     assert "    if: ${{ !cancelled() && (needs.changes.outputs.product_changed == 'true' || contains(needs.*.result, 'failure')) }}" in job
     assert "      producer-failed: ${{ contains(needs.*.result, 'failure') }}" in job
     assert "      contents: read" in job
     assert "      actions: read" in job
+
+
+def test_actionlint_is_consolidated_in_ci():
+    assert not (ROOT / ".github/workflows/actionlint.yml").exists()
+    lint = fleet.workflow_job(ROOT, "actionlint", "ci.yml")
+    assert "needs: changes" in lint
+    assert "needs.changes.result != 'success'" in lint
+    assert "needs.changes.outputs.workflow_changed != 'false'" in lint
+    assert "reusable-actionlint.yml@main" in lint
+    assert "contents: read" in lint
+    assert ": write" not in lint
+    assert "github.event_name != 'schedule'" in lint
