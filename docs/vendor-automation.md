@@ -29,7 +29,6 @@ set -euo pipefail
 [[ "$VENDOR_SYNC_REF" =~ ^[0-9a-f]{40}$ ]]
 git clone https://github.com/myon-bioinformatics/myon-bioinformatics.git .vendor-sync-tools
 git -C .vendor-sync-tools checkout --detach "$VENDOR_SYNC_REF"
-python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
 python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
 ```
 
@@ -46,7 +45,9 @@ uv run pytest
 
 ## What a green run covers
 
-`resolve-vendor` runs `check`, then `recreate`, on one Python version.
+`resolve-vendor` checks the committed lock without downloading the same files again.
+Only the independent `vendor-locked` job recreates the remote snapshot; the shared
+`recreate` operation checks the checkout before and after materialization.
 The primary `test` matrix and the independent `vendor-locked` job on Python 3.15
 each verify the lock, load vendored `gh_identity.py` under `python -S`, and run
 the suite. Pages/Docker continue shipping checked-in bytes; nothing is written
