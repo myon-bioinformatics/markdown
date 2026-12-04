@@ -4,7 +4,6 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime
-import importlib
 import io
 import json
 import sys
@@ -15,7 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 import markdown as md
-from scripts import converter_contract_audit, converter_parity_report
+from scripts import converter_contract_audit
 
 
 from scripts.markdown_support import cli_args
@@ -27,31 +26,26 @@ run_cli = cli_args.run_cli
 # ═══ · converter case selection ══════════════════════════════════════════════════════════════════════════
 # Case selection happens before conversion and preserves evaluation scope.
 
-@pytest.mark.parametrize('name', ['converter_parity_report', 'converter_contract_audit'])
-def test_list_never_reads_fixtures_or_converts(name, monkeypatch, capsys):
-    module = importlib.import_module(f'scripts.{name}')
+def test_list_never_reads_fixtures_or_converts(monkeypatch, capsys):
+    module = converter_contract_audit
     def forbidden(*args, **kwargs):
         raise AssertionError('list must not read or convert')
     monkeypatch.setattr(Path, 'read_text', forbidden)
     monkeypatch.setattr(module.md, 'html_to_markdown', forbidden)
     assert module.main(['--case', 'html:basic*', '--list']) == 0
-    assert json.loads(capsys.readouterr().out) == {'cases': ['html:basic_blocks']}
+    assert json.loads(capsys.readouterr().out) == {'cases': ['html:basic_blocks', 'html:basic_blocks_link']}
 
 
-@pytest.mark.parametrize('name', ['converter_parity_report', 'converter_contract_audit'])
-def test_subset_is_explicit_and_preserves_per_case_results(name):
-    module = importlib.import_module(f'scripts.{name}')
+def test_subset_is_explicit_and_preserves_per_case_results():
+    module = converter_contract_audit
     whole = module.collect_report()
-    subset = module.collect_report(patterns=('html:basic*', 'html:basic*', 'html:table'), exclude=('table',))
-    expected = [c for c in whole['cases'] if c['id'] == 'basic_blocks']
-    if name.endswith('audit'):
-        expected = [c for c in expected if c['kind'] == 'html']
+    subset = module.collect_report(patterns=('html:basic_blocks', 'html:basic_blocks', 'html:table'), exclude=('table',))
+    expected = [c for c in whole['cases'] if c['id'] == 'basic_blocks' and c['kind'] == 'html']
     assert subset['cases'] == expected
     assert subset['case_count'] == 1 and subset['selection']['scope'] == 'selected_cases'
     assert subset['selection']['selected'] == 1
     assert 'selection' not in whole
-    if name.endswith('report'):
-        assert subset['decision_hint'] == 'selected_cases_only'
+    assert subset['html_parity']['decision_hint'] == 'selected_cases_only'
 
 
 def test_excluded_markdown_and_cycles_are_not_converted(monkeypatch):
@@ -64,10 +58,9 @@ def test_excluded_markdown_and_cycles_are_not_converted(monkeypatch):
     assert result['case_count'] == 1 and result['structured_cycle_count'] == 0
 
 
-@pytest.mark.parametrize('name', ['converter_parity_report', 'converter_contract_audit'])
-def test_invalid_empty_or_mixed_modes_never_write(tmp_path, name):
+def test_invalid_empty_or_mixed_modes_never_write(tmp_path):
     out = tmp_path / 'result.json'
-    script = ROOT / 'scripts' / (name + '.py')
+    script = ROOT / 'scripts/converter_contract_audit.py'
     for options in (['--case', 'missing'], ['--case', ''], ['--list']):
         result = run_cli(script, '--out', out, *options, python_options=('-S',), cwd=tmp_path)
         assert result.returncode == 2 and result.stdout == ''
@@ -77,9 +70,8 @@ def test_invalid_empty_or_mixed_modes_never_write(tmp_path, name):
     assert result.json()['cases'] == ['html:basic_blocks']
 
 
-@pytest.mark.parametrize('name', ['converter_parity_report', 'converter_contract_audit'])
-def test_format_json_prints_full_report_and_still_writes_file(name, tmp_path, capsys):
-    module = importlib.import_module(f'scripts.{name}')
+def test_format_json_prints_full_report_and_still_writes_file(tmp_path, capsys):
+    module = converter_contract_audit
     out = tmp_path / 'result.json'
     assert module.main(['--case', 'html:basic_blocks', '--format', 'json', '--out', str(out)]) == 0
     printed = json.loads(capsys.readouterr().out)
@@ -87,18 +79,16 @@ def test_format_json_prints_full_report_and_still_writes_file(name, tmp_path, ca
     assert json.loads(out.read_text(encoding='utf-8'))['case_count'] == 1
 
 
-@pytest.mark.parametrize('name', ['converter_parity_report', 'converter_contract_audit'])
-def test_format_json_error_is_one_json_object_on_stderr(name, capsys):
-    module = importlib.import_module(f'scripts.{name}')
+def test_format_json_error_is_one_json_object_on_stderr(capsys):
+    module = converter_contract_audit
     assert module.main(['--case', 'missing', '--format', 'json']) == 2
     captured = capsys.readouterr()
     assert captured.out == ''
     assert 'error' in json.loads(captured.err)
 
 
-@pytest.mark.parametrize('name', ['converter_parity_report', 'converter_contract_audit'])
-def test_help_documents_format_and_out(name, capsys):
-    module = importlib.import_module(f'scripts.{name}')
+def test_help_documents_format_and_out(capsys):
+    module = converter_contract_audit
     with pytest.raises(SystemExit) as excinfo:
         module.main(['--help'])
     assert excinfo.value.code == 0
@@ -153,7 +143,7 @@ def test_converter_contract_audit_reports_real_world_html():
     audit = converter_contract_audit
     report = audit.collect_report()
 
-    assert report["schema_version"] == 3
+    assert report["schema_version"] == 4
     assert report["case_count"] == len(report["cases"])
     assert (
         report["case_count"]
@@ -263,7 +253,6 @@ def test_structured_cycles_are_stable_on_supported_python():
     assert report["structured_cycle_stable_count"] == len(expected_ids)
     assert report["structured_cycle_divergent_count"] == 0
     assert report["structured_cycle_divergent_ids"] == []
-    assert report["structured_cycle_unavailable_ids"] == []
     assert {cycle["id"] for cycle in report["structured_cycles"]} == expected_ids
     for cycle in report["structured_cycles"]:
         assert cycle["carrier"] == "markdown_structured_v1"
@@ -309,11 +298,11 @@ def test_no_retired_html_conversion_entry():
     assert not hasattr(md, "_html_to_markdown_impl")
 
 
-def test_dom_and_legacy_paths_match_for_supported_parity_cases():
+def test_dom_and_direct_paths_match_for_supported_parity_cases():
     for name, html in PARITY_CASES.items():
-        legacy = md.html_to_markdown(html)
+        direct = md.html_to_markdown(html)
         dom = md.dom_to_markdown(md.parse_html_dom(html))
-        assert dom == legacy, name
+        assert dom == direct, name
 
 
 def test_dom_path_uses_canonical_html_to_markdown(monkeypatch):
@@ -360,11 +349,11 @@ URL_SAFETY_CASES = [
 ]
 
 
-def test_legacy_html_url_safety_matches_dom_final_markdown():
+def test_direct_html_url_safety_matches_dom_final_markdown():
     for html, expected in URL_SAFETY_CASES:
-        legacy = md.html_to_markdown(html)
+        direct = md.html_to_markdown(html)
         dom = md.dom_to_markdown(md.parse_html_dom(html))
-        assert legacy == expected, html
+        assert direct == expected, html
         assert dom == expected, html
 
 
@@ -396,9 +385,9 @@ def test_empty_html_to_markdown_normalizes_to_empty_string():
 
 def test_empty_output_matches_dom_path():
     for html in EMPTY_OUTPUT_CASES:
-        legacy = md.html_to_markdown(html)
+        direct = md.html_to_markdown(html)
         dom = md.dom_to_markdown(md.parse_html_dom(html))
-        assert legacy == dom == "", html
+        assert direct == dom == "", html
 
 
 def test_non_empty_html_to_markdown_keeps_single_trailing_newline():
@@ -437,9 +426,9 @@ DETAILS_PARITY_CASES = [
 
 def test_details_html_to_markdown_matches_dom_contract():
     for html, expected in DETAILS_PARITY_CASES:
-        legacy = md.html_to_markdown(html)
+        direct = md.html_to_markdown(html)
         dom = md.dom_to_markdown(md.parse_html_dom(html))
-        assert legacy == expected, html
+        assert direct == expected, html
         assert dom == expected, html
 
 
@@ -452,9 +441,9 @@ COMMENT_WHITESPACE_PARITY_CASES = [
 
 def test_comment_boundaries_do_not_duplicate_collapsed_whitespace():
     for html, expected in COMMENT_WHITESPACE_PARITY_CASES:
-        legacy = md.html_to_markdown(html)
+        direct = md.html_to_markdown(html)
         dom = md.dom_to_markdown(md.parse_html_dom(html))
-        assert legacy == expected, html
+        assert direct == expected, html
         assert dom == expected, html
 
 
@@ -464,110 +453,88 @@ def test_details_inside_table_cell_stays_flat_and_keeps_table_shape():
         "<tr><td>x</td><td><details><summary>More</summary><p>Body</p></details></td></tr>"
         "</table>"
     )
-    legacy = md.html_to_markdown(html)
+    direct = md.html_to_markdown(html)
     dom = md.dom_to_markdown(md.parse_html_dom(html))
 
-    assert legacy == dom
-    assert ":::details" not in legacy
-    assert "| kind | value |" in legacy
-    assert "| x | More Body |" in legacy
+    assert direct == dom
+    assert ":::details" not in direct
+    assert "| kind | value |" in direct
+    assert "| x | More Body |" in direct
 
 
-# ═══ · converter parity report ═══════════════════════════════════════════════════════════════════════════
+# HTML parity is part of the canonical converter audit.
 
-def test_converter_parity_report_is_deterministic_and_covers_real_html():
-    report_module = converter_parity_report
-    first = report_module.collect_report()
-    second = report_module.collect_report()
-
-    assert first == second
-    assert first["schema_version"] == 2
-    assert first["case_count"] >= len(report_module.SYNTHETIC_CASES) + 1
-    assert first["case_count"] == first["match_count"] + first["mismatch_count"]
-    assert first["mismatch_ids"] == [
-        case["id"] for case in first["cases"] if not case["equal"]
+def test_html_parity_summary_and_hashes():
+    audit = converter_contract_audit
+    report = audit.collect_report()
+    html_cases = [case for case in report["cases"] if case["kind"] == "html"]
+    parity = report["html_parity"]
+    assert parity["case_count"] == len(html_cases)
+    assert parity["case_count"] == parity["match_count"] + parity["mismatch_count"]
+    assert parity["mismatch_ids"] == [
+        f'html:{case["id"]}' for case in html_cases
+        if not case["checks"]["direct_dom_equal"]
     ]
-    real_world_cases = [
-        case for case in first["cases"]
-        if case["source"].startswith("fixtures/benchmark/")
-    ]
-    assert first["real_world_case_count"] == len(real_world_cases)
-    assert first["real_world_case_count"] >= 1
-
-
-def test_converter_parity_report_hashes_both_outputs():
-    report_module = converter_parity_report
-    report = report_module.collect_report()
-
-    for case in report["cases"]:
-        assert len(case["legacy_sha256"]) == 64
-        assert len(case["dom_sha256"]) == 64
-        if case["equal"]:
-            assert case["legacy_sha256"] == case["dom_sha256"]
-        else:
-            assert case["legacy_sha256"] != case["dom_sha256"]
-
-
-def test_converter_parity_report_does_not_force_dom_first():
-    report_module = converter_parity_report
-    report = report_module.collect_report()
-
-    if report["mismatch_count"]:
+    assert report["real_world_html_count"] == sum(
+        case["source"].startswith("fixtures/benchmark/") for case in html_cases
+    ) >= 1
+    for case in html_cases:
+        direct = case["direct_markdown"]["sha256"]
+        dom = case["dom_markdown"]["sha256"]
+        assert len(direct) == len(dom) == 64
+        assert (direct == dom) == case["checks"]["direct_dom_equal"]
+    if parity["mismatch_count"]:
         expected = "investigate_mismatches_before_dom_first"
-    elif report["real_world_case_count"] < 2:
+    elif report["real_world_html_count"] < 2:
         expected = "expand_real_world_corpus_before_dom_first"
     else:
         expected = "candidate_for_dom_first_evaluation"
-    assert report["decision_hint"] == expected
+    assert parity["decision_hint"] == expected
+    assert "real-world html coverage" in parity["corpus_note"].lower()
 
 
-def test_converter_parity_report_covers_requested_synthetic_categories():
-    report_module = converter_parity_report
-    expected = {
-        "blockquote",
-        "inline_code",
-        "preformatted_code",
-        "alt_only_image",
-        "safe_relative_image",
-    }
-    assert expected <= set(report_module.SYNTHETIC_CASES)
-    assert report_module.SYNTHETIC_CASES["alt_only_image"] == '<img alt="description">'
-    assert (
-        report_module.SYNTHETIC_CASES["safe_relative_image"]
-        == '<img src="/missing.png" alt="description">'
-    )
+def test_html_parity_preserves_distinct_input_coverage():
+    cases = converter_contract_audit.HTML_CASES
+    assert len(cases) == len(set(cases.values()))
+    assert {
+        "basic_blocks_link", "blockquote", "inline_code", "preformatted_code",
+        "alt_only_image", "safe_relative_image", "table_sections", "details_inline",
+        "unsafe_link", "unsafe_image", "suppressed", "host_port",
+    } <= set(cases)
+    assert cases["alt_only_image"] == '<img alt="description">'
+    assert cases["safe_relative_image"] == '<img src="/missing.png" alt="description">'
 
 
-def test_converter_parity_report_flags_thin_real_world_corpus():
-    report_module = converter_parity_report
-    report = report_module.collect_report()
-
-    assert "real-world html coverage" in report["corpus_note"].lower()
-    if report["real_world_case_count"] < 2 and report["mismatch_count"] == 0:
-        assert report["decision_hint"] == "expand_real_world_corpus_before_dom_first"
+def test_html_parity_detects_deliberate_dom_output_drift(monkeypatch):
+    original = md.dom_to_markdown
+    monkeypatch.setattr(md, "dom_to_markdown", lambda node: original(node) + "fault")
+    report = converter_contract_audit.collect_report(patterns=("html:basic_blocks",))
+    assert report["html_parity"]["mismatch_ids"] == ["html:basic_blocks"]
+    assert report["html_parity"]["match_count"] == 0
+    assert report["html_parity"]["decision_hint"] == "selected_cases_only"
 
 
 def test_tohoho_real_world_fixture_matches_dom_path():
-    report_module = converter_parity_report
-    report = report_module.collect_report()
+    report_module = converter_contract_audit
+    report = report_module.collect_report(patterns=("html:tohoho_web_home",))
     tohoho = next(case for case in report["cases"] if case["id"] == "tohoho_web_home")
-    if not tohoho["equal"]:
+    if not tohoho["checks"]["direct_dom_equal"]:
         import markdown as md
         html = (ROOT / "fixtures" / "benchmark" / "tohoho_web_home.html").read_text(encoding="utf-8")
-        legacy = md.html_to_markdown(html)
+        direct = md.html_to_markdown(html)
         dom = md.dom_to_markdown(md.parse_html_dom(html))
         first_diff = next(
-            (i for i, (a, b) in enumerate(zip(legacy, dom)) if a != b),
-            min(len(legacy), len(dom)),
+            (i for i, (a, b) in enumerate(zip(direct, dom)) if a != b),
+            min(len(direct), len(dom)),
         )
         lo = max(0, first_diff - 80)
         hi = first_diff + 80
         raise AssertionError(
             (
                 first_diff,
-                repr(legacy[lo:hi]),
+                repr(direct[lo:hi]),
                 repr(dom[lo:hi]),
-                len(legacy),
+                len(direct),
                 len(dom),
             )
         )

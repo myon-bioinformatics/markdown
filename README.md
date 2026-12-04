@@ -239,82 +239,33 @@ close the container. Unclosed code fences consume through EOF like standalone
 code. Other nested block types retain the existing paragraph-only contract.
 No metadata for restoring absent terminal linefeeds is added.
 
-## Converter integration scaffold
+## Converter contract audit
 
 `html_to_markdown()` owns the single HTML conversion engine directly. The
-lightweight DOM path delegates to it after DOM serialization; no separate
-forwarding entry is maintained. The HTML conversion engine does not call the
-DOM adapter.
+lightweight DOM path delegates to it after DOM serialization. The HTML engine
+does not call the DOM adapter.
 
-PR #37 treats DOM/legacy parity as an **observability contract**, not as a
-requirement that every existing path already be identical. Representative
-supported cases are required to stay equal, while only **observed final
-Markdown differences** are recorded as known gaps. Intermediate DOM/HTML shape
-changes are not classified as parity failures when both paths still produce
-the same Markdown. For example, `caption` / `colgroup` / `col` may be
-transparent in the lightweight DOM, but the legacy engine already ignores
-those structures in supported table output, so they are not a known final
-Markdown gap by themselves.
+Both paths reuse the same URL policy: unsafe absolute schemes degrade to
+visible link text or image alt text, while safe URLs remain links/images.
+An unambiguous host:port value such as `example.com:8080/path` becomes
+`//example.com:8080/path`. Empty or fully suppressed input returns `""`;
+non-empty Markdown has exactly one trailing newline. Details/summary uses
+the `:::details Summary ... :::` contract.
 
-PR #38 closes the previously observed URL-safety gap between the legacy and
-DOM HTML→Markdown paths. Both now reuse the shared URL policy: unsafe absolute
-schemes degrade to visible link text / image alt text, while safe URLs remain
-links/images. The shared host:port normalization also applies consistently, so
-an unambiguous value such as `example.com:8080/path` becomes the network-path
-reference `//example.com:8080/path`.
+The single converter-contract audit records direct-vs-DOM HTML→Markdown
+parity, output lengths, hashes and previews, plus Markdown/HTML/DOM round-trip
+stability and structured format cycles. Distinct synthetic HTML inputs and
+vendored real-world fixtures are evaluated once per case. The `html_parity`
+summary distinguishes parity failures from other round-trip divergence.
+Fewer than two real-world HTML fixtures is too thin for a DOM-first decision;
+selection of only some cases is explicitly marked as such.
 
-PR #39 normalizes the empty-output boundary between the legacy and DOM
-HTML→Markdown paths. Empty or fully-suppressed input now returns `""` rather
-than a lone newline. Non-empty Markdown output keeps the existing contract of
-exactly one trailing newline. This deliberately treats empty-output
-normalization separately from broader whitespace or nested-list behavior.
-
-PR #40 adds a deterministic legacy-vs-DOM parity report for the next
-architecture decision. The report runs both HTML→Markdown paths over synthetic
-edge cases plus every vendored real-world HTML fixture under
-`fixtures/benchmark/`, records equality, output lengths, SHA-256 hashes, and
-short previews for mismatches, and emits a decision hint. Synthetic coverage
-explicitly includes blockquotes, inline/preformatted code, and alt-only image
-fallbacks in addition to lists/tables/details/URL cases.
-
-The report also records `real_world_case_count` separately. At present the
-repository has only one vendored real-world HTML page, so even a hypothetical
-zero-mismatch run is **not** enough to recommend DOM-first; the hint remains
-`expand_real_world_corpus_before_dom_first` until the real-world corpus is less
-thin. The hint is evidence, not an automatic switch: DOM-first remains a review
-decision based on observed mismatches, compatibility, and complexity.
-
-The current real-world HTML corpus is intentionally small: today it contains
-one vendored page (`tohoho_web_home.html`). That is enough to catch at least
-one real-page whitespace divergence, but not enough to treat a zero-mismatch
-result as broad production evidence. Synthetic coverage therefore also pins
-blockquotes, inline/preformatted code, image alt handling, lists, tables,
-details, URL safety, Unicode, empty output, and host:port behavior. Expanding
-the vendored real-HTML corpus remains follow-up work before any public
-DOM-first cutover.
-
-PR #41 closes the synthetic `details` mismatch surfaced by that report.
-Legacy `html_to_markdown()` now preserves `<details><summary>` using the
-same `:::details Summary ... :::` Markdown contract as `dom_to_markdown()`.
-The implementation remains inside the legacy HTML parser, so the compatibility
-engine does not gain a dependency on the DOM layer.
-
-```bash
-python scripts/converter_parity_report.py --out converter_parity.json
-```
-
-PR #42 broadens that observability into a converter-contract audit. It records
-HTML→Markdown parity plus Markdown→HTML→Markdown and Markdown→DOM→Markdown
-stability across core constructs (lists, tables, details, tasks, footnotes,
-attributes, malformed input, Unicode, URL safety, and empty input) and vendored
-real-world HTML. Audit schema v2 keeps every exact-round-trip mismatch in
-`raw_divergent_case_ids`, but separates explicitly documented irreversible
-contracts into `expected_lossy_case_ids` from still-unexplained
-`divergent_case_ids`. Markdown footnotes are the first expected-lossy case:
-`[^id]` refs/definitions are intentionally lowered to ordinary HTML anchors
-and a footnotes section, and `html_to_markdown()` does not reconstruct the
-original footnote syntax. Remaining divergence is observational, not
-automatically treated as a bug.
+Schema v4 separates exact-round-trip mismatches (`raw_divergent_case_ids`)
+from documented irreversible contracts (`expected_lossy_case_ids`) and
+unexplained divergence (`divergent_case_ids`). Markdown footnotes are
+intentionally lowered to HTML anchors and a footnotes section; original
+`[^id]` syntax is not reconstructed. Observed divergence is not automatically
+a bug, and the report does not switch conversion paths.
 
 ```bash
 python scripts/converter_contract_audit.py --out converter_contract_audit.json
@@ -640,19 +591,16 @@ release tag as a comment. Setup actions using Node 24 require runner
 
 ```sh
 python -S scripts/converter_contract_audit.py --case 'html:*' --exclude '*unsafe*' --list
-python -S scripts/converter_parity_report.py --case 'html:table' --out table-parity.json
+python -S scripts/converter_contract_audit.py --case 'html:table' --out table-audit.json
 ```
 
-The two evaluation scripts share `--case` (repeatable OR), `--exclude`, and
+The converter audit provides `--case` (repeatable OR), `--exclude`, and
 `--list`. Patterns match a case key or its id, case-sensitively. Keys use
 `html:`, `markdown:` or `structured_cycle:` prefixes; an unqualified id may
 select multiple kinds. Selection precedes fixture reading and conversion.
 Listing creates no report and cannot be combined with `--out`; invalid rules
-or empty selections return 2. With no rules, the existing full report remains
-byte-for-byte equivalent. Subsets report their explicit selection scope/counts;
+or empty selections return 2. With no rules, the full schema-v4 report is generated. Subsets report their explicit selection scope/counts;
 the parity decision hint is `selected_cases_only`, never a whole-corpus claim.
-
-Validation: 25 focused tests passed; both entry points list cases with `python -S`.
 
 ## Focused test discovery
 

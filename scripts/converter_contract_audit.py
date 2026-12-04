@@ -1,8 +1,7 @@
 """Audit converter contracts without changing runtime behavior.
 
-This report is broader than converter_parity_report.py: it records several
-HTML/Markdown/DOM paths and highlights where round trips are stable or
-divergent. It is an observation tool for deciding follow-up PRs, not a
+This is the single evaluation entry for HTML/DOM parity and converter contracts.
+It records round-trip stability and divergence across HTML, Markdown and DOM. It is an observation tool for deciding follow-up PRs, not a
 requirement that every path become lossless.
 
 Usage:
@@ -34,6 +33,24 @@ HTML_CASES = {
     "unicode": "<p>日本語 <strong>世界</strong> café</p>",
     "unsafe_url": '<p><a href="javascript:alert(1)">click</a></p>',
     "empty": "",
+    "basic_blocks_link": (
+        "<h1>Title</h1><p>Hello <strong>world</strong> and "
+        '<a href="https://example.com">link</a>.</p>'
+    ),
+    "blockquote": "<blockquote><p>Quoted <strong>text</strong>.</p></blockquote>",
+    "inline_code": "<p>Use <code>print(1)</code> here.</p>",
+    "preformatted_code": "<pre><code>def hello():\n    return 1\n</code></pre>",
+    "alt_only_image": '<img alt="description">',
+    "safe_relative_image": '<img src="/missing.png" alt="description">',
+    "table_sections": (
+        "<table><thead><tr><th>a</th><th>b</th></tr></thead>"
+        "<tbody><tr><td>1</td><td>2</td></tr></tbody></table>"
+    ),
+    "details_inline": "<details><summary>More</summary><p>Body <em>text</em>.</p></details>",
+    "unsafe_link": '<a href="javascript:alert(1)">click</a>',
+    "unsafe_image": '<img src="javascript:alert(1)" alt="pic">',
+    "suppressed": "<script>alert(1)</script><style>x{}</style>",
+    "host_port": '<a href="example.com:8080/path">host</a>',
 }
 
 MARKDOWN_CASES = {
@@ -189,27 +206,27 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _text_record(value: str) -> dict[str, Any]:
+def _text_record(value: str, *, preview_chars: int = 240) -> dict[str, Any]:
     return {
         "chars": len(value),
         "sha256": _sha256(value),
-        "preview": value[:240],
+        "preview": value[:preview_chars],
     }
 
 
 def _html_record(case_id: str, html: str, source: str = "synthetic") -> dict[str, Any]:
-    legacy_md = md.html_to_markdown(html)
+    direct_md = md.html_to_markdown(html)
     dom_md = md.dom_to_markdown(md.parse_html_dom(html))
 
-    legacy_back_html = md.markdown_to_html(legacy_md)
-    legacy_back_md = md.html_to_markdown(legacy_back_html)
+    direct_back_html = md.markdown_to_html(direct_md)
+    direct_back_md = md.html_to_markdown(direct_back_html)
 
     dom_back_dom = md.markdown_to_dom(dom_md)
     dom_back_md = md.dom_to_markdown(dom_back_dom)
 
     checks = {
-        "legacy_dom_equal": legacy_md == dom_md,
-        "legacy_md_html_md_stable": legacy_md == legacy_back_md,
+        "direct_dom_equal": direct_md == dom_md,
+        "direct_md_html_md_stable": direct_md == direct_back_md,
         "dom_md_dom_md_stable": dom_md == dom_back_md,
     }
     return {
@@ -219,8 +236,8 @@ def _html_record(case_id: str, html: str, source: str = "synthetic") -> dict[str
         "checks": checks,
         "all_checks_pass": all(checks.values()),
         "input": _text_record(html),
-        "legacy_markdown": _text_record(legacy_md),
-        "dom_markdown": _text_record(dom_md),
+        "direct_markdown": _text_record(direct_md, preview_chars=500),
+        "dom_markdown": _text_record(dom_md, preview_chars=500),
     }
 
 
@@ -403,8 +420,33 @@ def collect_report(*, patterns=('*',), exclude=()) -> dict[str, Any]:
             case["classification"] = "divergent"
             divergent.append(case_key)
 
+    html_cases = [case for case in cases if case["kind"] == "html"]
+    parity_mismatches = [
+        f'html:{case["id"]}' for case in html_cases
+        if not case["checks"]["direct_dom_equal"]
+    ]
+    if patterns != ('*',) or exclude:
+        decision_hint = "selected_cases_only"
+    elif parity_mismatches:
+        decision_hint = "investigate_mismatches_before_dom_first"
+    elif len(real_world_paths) < 2:
+        decision_hint = "expand_real_world_corpus_before_dom_first"
+    else:
+        decision_hint = "candidate_for_dom_first_evaluation"
+
     report = {
-        "schema_version": 3,
+        "schema_version": 4,
+        "html_parity": {
+            "case_count": len(html_cases),
+            "match_count": len(html_cases) - len(parity_mismatches),
+            "mismatch_count": len(parity_mismatches),
+            "mismatch_ids": parity_mismatches,
+            "decision_hint": decision_hint,
+            "corpus_note": (
+                "Real-world HTML coverage is counted separately; fewer than two "
+                "vendored pages is too thin for a DOM-first decision."
+            ),
+        },
         "case_count": len(cases),
         "stable_case_count": sum(
             case["classification"] == "stable" for case in cases
@@ -427,7 +469,6 @@ def collect_report(*, patterns=('*',), exclude=()) -> dict[str, Any]:
             cycle["id"] for cycle in structured_cycles
             if cycle["classification"] == "divergent"
         ],
-        "structured_cycle_unavailable_ids": [],  # kept so the report bytes stay the same
         "structured_cycles": structured_cycles,
         "note": (
             "Exact round-trip loss is classified separately when it is an "
