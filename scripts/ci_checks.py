@@ -12,18 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _load_vendored(name: str, rel: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
-    if spec is None or spec.loader is None:
-        raise ValueError(f"missing vendored module: {rel}")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts.markdown_support import cli_args as _cli_args
 
-
-_cli_args = _load_vendored("markdown_ci_cli_args", "vendor/cli_args.py")
-_ghi = _load_vendored("markdown_ci_gh_identity", "vendor/gh_identity.py")
+_ghi = _cli_args.load_vendored("markdown_ci_gh_identity", ROOT / "vendor/gh_identity.py")
 
 
 def _write_atomic(dest: Path, data: bytes) -> None:

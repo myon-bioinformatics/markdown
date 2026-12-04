@@ -1,6 +1,5 @@
 """🚢 Fleet contracts through the parent's shared checks (vendor/fleet_check.py): vendor lock bytes and sources,
 parent workflow pins, SHA-pinned actions, CI Python setup order and the benchmark -O guard."""
-import importlib.util
 import sys
 from pathlib import Path
 import json, re, unittest
@@ -8,17 +7,10 @@ import json, re, unittest
 import pytest
 
 
-def load_vendored(name, relpath):
-    """Load a vendored file by path under a repo-unique name (cli_args README: Loading a vendored copy)."""
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / relpath)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
+from scripts.markdown_support import cli_args
 
 
-fleet = load_vendored("markdown_fleet_check", "vendor/fleet_check.py")
+fleet = cli_args.load_vendored("markdown_fleet_check", Path(__file__).resolve().parents[1] / "vendor/fleet_check.py")
 
 ROOT = fleet.repo_root(__file__)
 PARENT_WORKFLOW_PIN = "main"  # 🔁 own sources follow main (2026-11-28)
@@ -278,3 +270,10 @@ def test_actionlint_is_consolidated_in_ci():
     assert "contents: read" in lint
     assert ": write" not in lint
     assert "github.event_name != 'schedule'" in lint
+
+
+def test_ci_and_tests_share_locked_loader_provider():
+    from scripts import ci_checks
+    assert ci_checks._cli_args is cli_args
+    assert cli_args.load_vendored("markdown_fleet_check", Path(__file__).resolve().parents[1] / "vendor/fleet_check.py") is fleet
+    assert "_load_vendored" not in vars(ci_checks)
