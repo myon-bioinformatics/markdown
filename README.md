@@ -241,11 +241,10 @@ No metadata for restoring absent terminal linefeeds is added.
 
 ## Converter integration scaffold
 
-The HTML→Markdown compatibility engine is intentionally split from its public
-entry point. `html_to_markdown()` remains the stable compatibility wrapper,
-while `_html_to_markdown_impl()` is the internal parser engine shared by the
-lightweight DOM path. This prevents a future recursion loop if the public HTML
-entry point is ever evaluated for a DOM-first implementation.
+`html_to_markdown()` owns the single HTML conversion engine directly. The
+lightweight DOM path delegates to it after DOM serialization; no separate
+forwarding entry is maintained. The HTML conversion engine does not call the
+DOM adapter.
 
 PR #37 treats DOM/legacy parity as an **observability contract**, not as a
 requirement that every existing path already be identical. Representative

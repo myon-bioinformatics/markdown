@@ -2,6 +2,10 @@
 
 Refs #24 and follows #36 / #37.
 
+Historical architecture note: the forwarding function described below was
+subsequently removed. Current `html_to_markdown()` owns the parser directly;
+the DOM adapter delegates to it. URL safety and supported output are unchanged.
+
 ## Goal
 
 Close the first **observed final-Markdown gap** recorded by the converter integration scaffold:

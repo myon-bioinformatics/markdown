@@ -313,12 +313,8 @@ PARITY_CASES = {
 }
 
 
-KNOWN_DOM_LEGACY_GAPS = {}
-
-
-def test_public_html_to_markdown_is_a_compatibility_wrapper():
-    for html in [*PARITY_CASES.values(), *KNOWN_DOM_LEGACY_GAPS.values()]:
-        assert md.html_to_markdown(html) == md._html_to_markdown_impl(html)
+def test_no_retired_html_conversion_entry():
+    assert not hasattr(md, "_html_to_markdown_impl")
 
 
 def test_dom_and_legacy_paths_match_for_supported_parity_cases():
@@ -328,24 +324,19 @@ def test_dom_and_legacy_paths_match_for_supported_parity_cases():
         assert dom == legacy, name
 
 
-def test_known_dom_legacy_gaps_are_explicit_and_stable():
-    observed = {}
-    for name, html in KNOWN_DOM_LEGACY_GAPS.items():
-        legacy = md.html_to_markdown(html)
-        dom = md.dom_to_markdown(md.parse_html_dom(html))
-        if legacy != dom:
-            observed[name] = (legacy, dom)
+def test_dom_path_uses_canonical_html_to_markdown(monkeypatch):
+    original = md.html_to_markdown
+    observed = []
 
-    assert set(observed) == set(KNOWN_DOM_LEGACY_GAPS)
+    def observe(html: str) -> str:
+        observed.append(html)
+        return original(html)
 
-
-def test_dom_path_does_not_call_public_html_to_markdown(monkeypatch):
-    def fail_public_wrapper(_html: str) -> str:
-        raise AssertionError("dom_to_markdown must not call public html_to_markdown")
-
-    monkeypatch.setattr(md, "html_to_markdown", fail_public_wrapper)
+    monkeypatch.setattr(md, "html_to_markdown", observe)
 
     assert md.dom_to_markdown(md.parse_html_dom("<p>Hello</p>")) == "Hello\n"
+    assert observed == ["<p>Hello</p>"]
+    observed.clear()
 
     details = md.dom_to_markdown(
         md.parse_html_dom(
@@ -354,6 +345,9 @@ def test_dom_path_does_not_call_public_html_to_markdown(monkeypatch):
     )
     assert details.startswith(":::details More\n")
     assert "Body **text**." in details
+    assert len(observed) == 2
+    assert "More" in observed[0]
+    assert "Body" in observed[1]
 
 
 URL_SAFETY_CASES = [
