@@ -3,44 +3,50 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import importlib.util
 import os
 import shutil
-import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _atomic_download(url: str, dest: Path) -> bytes:
+def _load_vendored(name: str, rel: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"missing vendored module: {rel}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_cli_args = _load_vendored("markdown_ci_cli_args", "vendor/cli_args.py")
+_ghi = _load_vendored("markdown_ci_gh_identity", "vendor/gh_identity.py")
+
+
+def _write_atomic(dest: Path, data: bytes) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".tmp")
-    with urllib.request.urlopen(url, timeout=60) as response:
-        data = response.read()
     tmp.write_bytes(data)
     tmp.replace(dest)
-    return data
 
 
 def cmd_fetch_xprobe(root: Path, ref: str) -> int:
     """Download xprobe.py from main (or specified ref) atomically into build/shared/xprobe.py."""
-    url = f"https://raw.githubusercontent.com/myon-bioinformatics/xprobe/{ref}/xprobe.py"
-    _atomic_download(url, root / "build/shared/xprobe.py")
+    data = _ghi.public_github_raw_bytes("myon-bioinformatics/xprobe", "xprobe.py", ref)
+    _write_atomic(root / "build/shared/xprobe.py", data)
     return 0
 
 
 def cmd_fetch_ascii_artist(root: Path, commit: str, expected_blob: str) -> int:
     """Download ascii_artist.py at commit and verify its exact Git blob SHA-1."""
-    url = f"https://raw.githubusercontent.com/myon-bioinformatics/ascii_artist/{commit}/ascii_artist.py"
-    data = _atomic_download(url, root / "build/shared/ascii_artist.py")
-    header = f"blob {len(data)}\0".encode("ascii")
-    got_blob = hashlib.sha1(header + data).hexdigest()
+    data = _ghi.public_github_raw_bytes("myon-bioinformatics/ascii_artist", "ascii_artist.py", commit)
+    got_blob = _ghi.git_blob_sha(data)
     if got_blob != expected_blob:
-        (root / "build/shared/ascii_artist.py").unlink(missing_ok=True)
         raise SystemExit(f"ascii_artist.py blob mismatch: expected {expected_blob}, got {got_blob}")
+    _write_atomic(root / "build/shared/ascii_artist.py", data)
     return 0
 
 
@@ -57,8 +63,13 @@ def cmd_follow_main_check(root: Path, ref: str) -> int:
     cmd_fetch_xprobe(root, ref)
     env = os.environ.copy()
     env["PYTHONPATH"] = str(root / "build/shared")
-    result = subprocess.run(["uv", "run", "--locked", "pytest", "-q"], cwd=root, env=env)
-    return result.returncode
+    res = _cli_args.run_command(
+        _cli_args.Command(["uv", "run", "--locked", "pytest", "-q"]),
+        cwd=root,
+        env=env,
+        capture=False,
+    )
+    return int(res.returncode if res.returncode is not None else 1)
 
 
 def main(argv: list[str] | None = None) -> int:
