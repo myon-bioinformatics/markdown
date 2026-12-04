@@ -241,8 +241,7 @@ jobs:
     # recreate verifies the checkout before and after fetching the locked snapshot.
     - name: Recreate locked vendor files from GitHub
       shell: bash
-      run: |
-        python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
+      run: python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
     - name: Verify enrolled GHI is stdlib-loadable
       run: python -S scripts/ci_checks.py verify-ghi
     - name: Fetch xprobe JUnit importer from main
@@ -284,7 +283,7 @@ jobs:
       commands: python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v
 
   runtime-log-handoff:
-    needs: runtime
+    needs: [runtime, follow-main]
     if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
     permissions:
       contents: read
