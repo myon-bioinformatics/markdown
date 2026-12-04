@@ -259,6 +259,12 @@ def test_shared_failure_handoff_declarations():
     assert "      producer-failed: ${{ contains(needs.*.result, 'failure') }}" in job
     assert "      contents: read" in job
     assert "      actions: read" in job
+    log_handoff = fleet.workflow_job(ROOT, "runtime-log-handoff")
+    assert "needs: [runtime, follow-main]" in log_handoff
+    assert "if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}" in log_handoff
+    assert "producer-failed: ${{ contains(needs.*.result, 'failure') }}" in log_handoff
+    assert "log-only: true" in log_handoff
+    assert "expected-reports: '[]'" in log_handoff
 
 
 def test_actionlint_is_consolidated_in_ci():

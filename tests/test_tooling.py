@@ -680,7 +680,7 @@ def test_runtime_floor_runs_on_the_default_runner_without_skipping_behavior():
     assert ci['jobs']['changes']['if'] == "github.event_name != 'schedule'"
     assert ci['jobs']['follow-main']['if'] == "github.event_name == 'schedule'"
     handoff = ci['jobs']['runtime-log-handoff']
-    assert handoff['needs'] == 'runtime'
+    assert handoff['needs'] == ['runtime', 'follow-main']
     assert handoff['with']['log-only'] is True
     assert handoff['with']['producer-failed'] == "${{ contains(needs.*.result, 'failure') }}"
     assert ci['jobs']['test']['strategy']['matrix']['python-version'] == ['3.15']
