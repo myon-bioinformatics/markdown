@@ -25,16 +25,6 @@ def _atomic_download(url: str, dest: Path) -> bytes:
     return data
 
 
-def cmd_verify_ghi(root: Path) -> int:
-    """Verify vendored gh_identity.py loads under stdlib and exposes capabilities."""
-    spec = importlib.util.spec_from_file_location("vendored_ghi", root / "vendor/gh_identity.py")
-    module = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(module)
-    assert hasattr(module, "capabilities")
-    return 0
-
-
 def cmd_fetch_xprobe(root: Path, ref: str) -> int:
     """Download xprobe.py from main (or specified ref) atomically into build/shared/xprobe.py."""
     url = f"https://raw.githubusercontent.com/myon-bioinformatics/xprobe/{ref}/xprobe.py"
@@ -74,7 +64,6 @@ def cmd_follow_main_check(root: Path, ref: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("verify-ghi", help="Verify vendor/gh_identity.py loads stdlib-only.")
     fx = sub.add_parser("fetch-xprobe", help="Fetch xprobe.py into build/shared/xprobe.py.")
     fx.add_argument("--ref", default=os.environ.get("XPROBE_COMMIT", "main"), help="Git ref in xprobe.")
     fa = sub.add_parser("fetch-ascii-artist", help="Fetch and blob-verify ascii_artist.py.")
@@ -84,8 +73,6 @@ def main(argv: list[str] | None = None) -> int:
     fm = sub.add_parser("follow-main-check", help="Fetch xprobe.py and run locked pytest.")
     fm.add_argument("--ref", default="main", help="Git ref in xprobe.")
     args = parser.parse_args(argv)
-    if args.command == "verify-ghi":
-        return cmd_verify_ghi(ROOT)
     if args.command == "fetch-xprobe":
         return cmd_fetch_xprobe(ROOT, args.ref)
     if args.command == "fetch-ascii-artist":

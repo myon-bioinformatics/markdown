@@ -386,7 +386,15 @@ def test_tracked_bytes_rejects_incomplete_inventory(monkeypatch):
 
 WORKFLOW = ".github/workflows/ci.yml"
 VENDOR_SYNC_PIN = "main"  # 🔁 own sources follow main (2026-11-28)
-GHI_LOAD_COMMAND = "python -S scripts/ci_checks.py verify-ghi"
+GHI_LOAD_COMMAND = "python -S vendor/gh_identity.py capabilities"
+
+
+def test_enrolled_ghi_capabilities_runs_without_site_packages():
+    result = run_cli(ROOT / "vendor/gh_identity.py", "capabilities", python_options=("-S",), cwd=ROOT)
+    assert result.returncode == 0, result.stderr
+    facts = json.loads(result.stdout)
+    assert facts["schema"] == "gh-identity-capabilities/1"
+    assert "rate_limit" not in facts
 
 
 def _workflow():

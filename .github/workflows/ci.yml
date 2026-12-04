@@ -105,7 +105,7 @@ jobs:
       - name: Verify checked-in vendor copies
         run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Verify enrolled GHI is stdlib-loadable
-        run: python -S scripts/ci_checks.py verify-ghi
+        run: python -S vendor/gh_identity.py capabilities
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
@@ -243,7 +243,7 @@ jobs:
       shell: bash
       run: python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
     - name: Verify enrolled GHI is stdlib-loadable
-      run: python -S scripts/ci_checks.py verify-ghi
+      run: python -S vendor/gh_identity.py capabilities
     - name: Fetch xprobe JUnit importer from main
       env:
         XPROBE_COMMIT: main  # 🔁 own sources follow main
