@@ -273,7 +273,11 @@ def test_actionlint_is_consolidated_in_ci():
 
 
 def test_ci_and_tests_share_locked_loader_provider():
-    from scripts import ci_checks
+    from scripts import ci_checks, markdown_repository_diagnostics as diagnostics
     assert ci_checks._cli_args is cli_args
+    assert diagnostics.GH_IDENTITY is ci_checks._ghi
+    assert diagnostics.RESOLVER is cli_args.load_vendored(
+        "markdown_vendor_github_public_resolver", ROOT / "vendor/github_public_resolver.py")
+    assert "_load_vendor" not in vars(diagnostics)
     assert cli_args.load_vendored("markdown_fleet_check", Path(__file__).resolve().parents[1] / "vendor/fleet_check.py") is fleet
     assert "_load_vendored" not in vars(ci_checks)
