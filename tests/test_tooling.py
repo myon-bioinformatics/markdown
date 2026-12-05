@@ -264,8 +264,8 @@ def test_inventory_basic() -> None:
     assert "supported" in inv and "unsupported" in inv
 
 
-def test_markdown_to_web_ui_v1_document() -> None:
-    html = md.markdown_to_web_ui_v1(
+def test_markdown_to_pswb_v1_document() -> None:
+    html = md.markdown_to_pswb_v1(
         "# Body\n\nHello **world**.",
         title='Docs <unsafe>',
         theme="github-like",
@@ -278,13 +278,13 @@ def test_markdown_to_web_ui_v1_document() -> None:
     assert "<style>" not in html
 
 
-def test_markdown_to_web_ui_v1_rejects_unknown_theme() -> None:
+def test_markdown_to_pswb_v1_rejects_unknown_theme() -> None:
     with pytest.raises(ValueError):
-        md.markdown_to_web_ui_v1("x", theme="unknown")
+        md.markdown_to_pswb_v1("x", theme="unknown")
 
 
-def test_markdown_to_web_ui_v1_empty_content() -> None:
-    html = md.markdown_to_web_ui_v1("", theme="modern")
+def test_markdown_to_pswb_v1_empty_content() -> None:
+    html = md.markdown_to_pswb_v1("", theme="modern")
     assert '<body data-ui-theme="modern">' in html
     assert '<main class="ui-page">' in html
     assert '<section class="ui-panel">' in html
@@ -292,9 +292,9 @@ def test_markdown_to_web_ui_v1_empty_content() -> None:
     assert '<h1 class="ui-title">' not in html
 
 
-def test_markdown_to_web_ui_v1_theme_is_case_sensitive() -> None:
+def test_markdown_to_pswb_v1_theme_is_case_sensitive() -> None:
     with pytest.raises(ValueError):
-        md.markdown_to_web_ui_v1("x", theme="Modern")
+        md.markdown_to_pswb_v1("x", theme="Modern")
 
 
 # ═══ · markdown repository diagnostics ═══════════════════════════════════════════════════════════════════
