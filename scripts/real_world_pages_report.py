@@ -77,7 +77,7 @@ def collect_revision(env: Mapping[str, str] | None = None) -> dict[str, Any]:
 
     Identity is all-or-unknown if the canonical producer cannot measure it.
     ``dirty`` is null on failed/truncated observation, never falsely clean.
-    See docs/pages-build-metadata.md for deliberate legacy differences.
+    See docs/pages-build-metadata.md for the current contract.
     """
     environ = os.environ if env is None else env
 
@@ -86,15 +86,14 @@ def collect_revision(env: Mapping[str, str] | None = None) -> dict[str, Any]:
         return value or None
 
     try:
-        record = GH_IDENTITY.repository_metadata_v1(ROOT, repository=REPOSITORY, env=environ)
+        record = GH_IDENTITY.repository_metadata(ROOT, repository=REPOSITORY)
     except (GH_IDENTITY.GitInspectionError, OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"Pages canonical identity unavailable: {exc}", file=sys.stderr)
         head = {}
     else:
         head = record["head"]
     sha = head.get("sha")
-    # Preserve this report's eight-character display rather than the canonical
-    # record's own short_sha presentation width.
+    # The short SHA is a presentation value derived from the observed HEAD.
     short_sha = sha[:8] if sha else None
     ref = head.get("branch")
     committed_at = head.get("timestamp")

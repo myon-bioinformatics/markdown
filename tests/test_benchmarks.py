@@ -563,41 +563,24 @@ def test_build_report_omits_version_label_when_absent(tmp_path, monkeypatch) -> 
     assert "Commit abcdef12" in index
 
 
-@pytest.mark.parametrize('case', json.loads(
-    (ROOT / 'fixtures/pages_revision_migration.json').read_text()
-), ids=lambda case: case['name'])
-def test_revision_before_after_fixture(case, monkeypatch):
+def test_revision_uses_only_canonical_identity_and_separate_status(monkeypatch):
     report = real_world_pages_report
-    expected = case['after']
+    expected = {**_FAKE_REVISION, "version": getattr(report.md, "__version__", None),
+                "ref": None, "dirty": None}
+    env = {"GITHUB_SHA": "f" * 40, "GITHUB_HEAD_REF": "feature/pages",
+           "GITHUB_REF_NAME": "42/merge", "GITHUB_REPOSITORY": report.REPOSITORY}
 
-    def canonical(root, *, repository, env):
+    def canonical(root, *, repository):
         assert root == report.ROOT
-        assert repository == 'myon-bioinformatics/markdown'
-        assert env == case['env']
-        if case['name'] == 'unavailable':
-            raise FileNotFoundError('git')
-        return {'head': {'sha': expected['sha'], 'branch': expected['ref'],
-                         'timestamp': expected['committedAt'], 'subject': expected['subject']}}
+        assert repository == report.REPOSITORY
+        return {"head": {"sha": expected["sha"], "branch": None, "detached": True,
+                         "timestamp": expected["committedAt"], "subject": expected["subject"]}}
 
-    def status(root):
-        assert root == report.ROOT
-        if case['name'] == 'unavailable':
-            raise report.GH_IDENTITY.GitInspectionError('git unavailable')
-        return {'clean': not expected['dirty'], 'truncated': False}
-
-    monkeypatch.setattr(report.GH_IDENTITY, 'repository_metadata_v1', canonical)
-    monkeypatch.setattr(report.GH_IDENTITY, 'git_status', status)
-    assert report.collect_revision(case['env']) == expected
-    assert set(case['before']) == set(expected)
-    if case['name'] in ('clean', 'dirty'):
-        assert case['before'] == expected
-    rendered = report._revision_html(expected)
-    if expected['dirty'] is None:
-        assert '(dirty unknown)' in rendered
-    elif expected['dirty']:
-        assert '(dirty)' in rendered
-    else:
-        assert '(dirty' not in rendered
+    monkeypatch.setattr(report.GH_IDENTITY, "repository_metadata", canonical)
+    monkeypatch.setattr(report.GH_IDENTITY, "git_status",
+                        lambda root: {"clean": False, "truncated": True})
+    assert report.collect_revision(env) == expected
+    assert "(dirty unknown)" in report._revision_html(expected)
 
 
 def _checkout(tmp_path):
@@ -636,14 +619,14 @@ def test_real_checkout_clean_dirty_detached_and_actions(tmp_path, monkeypatch):
     git('commit', '-m', 'Updated fixture')
     git('checkout', '--detach')
     detached = report.collect_revision({})
-    assert detached['ref'] == 'detached'
+    assert detached['ref'] is None
     assert detached['dirty'] is False
     actions = report.collect_revision({'GITHUB_SHA': 'f'*40,
                                       'GITHUB_REF_NAME': '42/merge',
                                       'GITHUB_HEAD_REF': 'feature/pages'})
     assert actions['sha'] == detached['sha']
-    assert actions['ref'] == 'feature/pages'
-    assert report.collect_revision({'GITHUB_REF_NAME': '42/merge'})['ref'] == '42/merge'
+    assert actions['ref'] is None
+    assert report.collect_revision({'GITHUB_REF_NAME': '42/merge'})['ref'] is None
 
 
 @pytest.mark.parametrize('failure', ['missing_git', 'not_worktree', 'unborn'])
@@ -692,7 +675,7 @@ def test_canonical_validation_failure_keeps_dirty_observation(tmp_path, monkeypa
             raise report.GH_IDENTITY.GitInspectionError('git unavailable')
         raise ValueError('canonical metadata is not valid')
 
-    monkeypatch.setattr(report.GH_IDENTITY, 'repository_metadata_v1', fail)
+    monkeypatch.setattr(report.GH_IDENTITY, 'repository_metadata', fail)
     monkeypatch.setattr(report.md, '__version__', '9.9.9', raising=False)
     meta = report.collect_revision({'GITHUB_SHA': 'a'*40})
     assert meta['sha'] is None
