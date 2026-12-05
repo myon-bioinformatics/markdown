@@ -24,18 +24,6 @@ def _metadata_jsonl(record: dict[str, Any]) -> str:
     return json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
 
 
-def _tracked_bytes() -> int:
-    observation = GH_IDENTITY.git_ls_files(ROOT)
-    if observation["truncated"]:
-        raise RuntimeError("tracked-file inventory was truncated")
-    total = 0
-    for item in observation["paths"]:
-        path = ROOT / item
-        if path.is_file():
-            total += path.stat().st_size
-    return total
-
-
 def build_record(
     env: Mapping[str, str] | None = None,
     *,
@@ -46,7 +34,7 @@ def build_record(
         ROOT,
         repository=REPOSITORY,
         env=env,
-        measurements={"working_tree_bytes": _tracked_bytes()},
+        measurements={"working_tree_bytes": GH_IDENTITY.git_tracked_file_bytes(ROOT)},
         tooling={"python": platform.python_version()},
     )
     if generated_at is not None:

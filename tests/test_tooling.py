@@ -347,30 +347,24 @@ def test_page_rejects_a_repository_name_that_is_not_owner_slash_name(monkeypatch
         diagnostics.page_html()
 
 
-def test_tracked_bytes_uses_canonical_inspector_paths(tmp_path, monkeypatch):
-    (tmp_path / "space 日本語.txt").write_bytes(b"abc")
-    (tmp_path / "missing.txt").write_bytes(b"ignored")
-    (tmp_path / "missing.txt").unlink()
-    monkeypatch.setattr(diagnostics, "ROOT", tmp_path)
-    monkeypatch.setattr(
-        diagnostics.GH_IDENTITY,
-        "git_ls_files",
-        lambda root: {
-            "paths": ["space 日本語.txt", "missing.txt"],
-            "truncated": False,
-        },
-    )
-    assert diagnostics._tracked_bytes() == 3
+def test_diagnostics_delegates_tracked_bytes(monkeypatch):
+    calls = []
+
+    def measure(root):
+        calls.append(root)
+        return 3
+
+    monkeypatch.setattr(diagnostics.GH_IDENTITY, "git_tracked_file_bytes", measure)
+    assert diagnostics.build_record({})["measurements"]["working_tree_bytes"] == 3
+    assert calls == [diagnostics.ROOT]
+    assert not hasattr(diagnostics, "_tracked_bytes")
 
 
-def test_tracked_bytes_rejects_incomplete_inventory(monkeypatch):
-    monkeypatch.setattr(
-        diagnostics.GH_IDENTITY,
-        "git_ls_files",
-        lambda root: {"paths": ["partial"], "truncated": True},
-    )
+def test_diagnostics_rejects_incomplete_inventory(monkeypatch):
+    monkeypatch.setattr(diagnostics.GH_IDENTITY, "git_ls_files",
+                        lambda root, **kwargs: {"paths": ["partial"], "truncated": True})
     with __import__("pytest").raises(RuntimeError, match="truncated"):
-        diagnostics._tracked_bytes()
+        diagnostics.build_record({})
 
 
 # ═══ · markdown vendor automation ════════════════════════════════════════════════════════════════════════
