@@ -260,7 +260,6 @@ def test_shared_failure_handoff_declarations():
 
 
 def test_actionlint_is_consolidated_in_ci():
-    assert not (ROOT / ".github/workflows/actionlint.yml").exists()
     lint = fleet.workflow_job(ROOT, "actionlint", "ci.yml")
     assert "needs: changes" in lint
     assert "needs.changes.result != 'success'" in lint

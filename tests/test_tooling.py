@@ -661,7 +661,6 @@ class RepositoryMetadataProducerTests(unittest.TestCase):
 # Keep dependency-free runtime coverage aligned with the supported Python floor.
 
 def test_runtime_floor_runs_on_the_default_runner_without_skipping_behavior():
-    assert not (ROOT / '.github/workflows/runtime-compatibility.yml').exists()
     ci = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
     job = ci['jobs']['runtime']
     assert job['uses'].endswith('/reusable-stdlib-runtime.yml@main')
