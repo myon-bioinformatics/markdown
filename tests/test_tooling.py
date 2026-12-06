@@ -299,7 +299,7 @@ def test_markdown_to_pswb_v1_theme_is_case_sensitive() -> None:
 # ═══ · markdown repository diagnostics ═══════════════════════════════════════════════════════════════════
 
 def test_payload_not_checked_roundtrip(tmp_path, monkeypatch):
-    record = diagnostics.GH_IDENTITY.validate_repository_metadata_v1({
+    record = diagnostics.GH_IDENTITY.validate_repository_metadata({
         "schema_version": "1.0",
         "repository": {"full_name": "myon-bioinformatics/markdown"},
         "head": {
@@ -542,7 +542,7 @@ def test_run_markdown_doctest_handles_crlf_line_endings():
 
 def _v1_record(**kwargs):
     sha = kwargs["sha"]
-    return diagnostics.GH_IDENTITY.validate_repository_metadata_v1({
+    return diagnostics.GH_IDENTITY.validate_repository_metadata({
         "schema_version": "1.0",
         "repository": {"full_name": kwargs["full_name"]},
         "head": {

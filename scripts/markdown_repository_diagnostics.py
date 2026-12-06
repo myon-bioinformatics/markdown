@@ -20,7 +20,7 @@ GH_IDENTITY = cli_args.load_vendored("markdown_ci_gh_identity", ROOT / "vendor/g
 
 
 def _metadata_jsonl(record: dict[str, Any]) -> str:
-    GH_IDENTITY.validate_repository_metadata_v1(record)
+    GH_IDENTITY.validate_repository_metadata(record)
     return json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
 
 
@@ -30,7 +30,7 @@ def build_record(
     generated_at: str | None = None,
 ) -> dict[str, Any]:
     env = os.environ if env is None else env
-    record = GH_IDENTITY.repository_metadata_v1(
+    record = GH_IDENTITY.repository_metadata(
         ROOT,
         repository=REPOSITORY,
         env=env,
@@ -39,7 +39,7 @@ def build_record(
     )
     if generated_at is not None:
         record["generated_at"] = generated_at
-        GH_IDENTITY.validate_repository_metadata_v1(record)
+        GH_IDENTITY.validate_repository_metadata(record)
     return record
 
 
