@@ -570,13 +570,12 @@ def test_revision_uses_only_canonical_identity_and_separate_status(monkeypatch):
     env = {"GITHUB_SHA": "f" * 40, "GITHUB_HEAD_REF": "feature/pages",
            "GITHUB_REF_NAME": "42/merge", "GITHUB_REPOSITORY": report.REPOSITORY}
 
-    def canonical(root, *, repository):
+    def canonical(root):
         assert root == report.ROOT
-        assert repository == report.REPOSITORY
-        return {"head": {"sha": expected["sha"], "branch": None, "detached": True,
-                         "timestamp": expected["committedAt"], "subject": expected["subject"]}}
+        return {"sha": expected["sha"], "branch": None, "detached": True,
+                "timestamp": expected["committedAt"], "subject": expected["subject"]}
 
-    monkeypatch.setattr(report.GH_IDENTITY, "repository_metadata", canonical)
+    monkeypatch.setattr(report.GH_IDENTITY, "checkout_head", canonical)
     monkeypatch.setattr(report.GH_IDENTITY, "git_status",
                         lambda root: {"clean": False, "truncated": True})
     assert report.collect_revision(env) == expected
@@ -675,7 +674,7 @@ def test_canonical_validation_failure_keeps_dirty_observation(tmp_path, monkeypa
             raise report.GH_IDENTITY.GitInspectionError('git unavailable')
         raise ValueError('canonical metadata is not valid')
 
-    monkeypatch.setattr(report.GH_IDENTITY, 'repository_metadata', fail)
+    monkeypatch.setattr(report.GH_IDENTITY, 'checkout_head', fail)
     monkeypatch.setattr(report.md, '__version__', '9.9.9', raising=False)
     meta = report.collect_revision({'GITHUB_SHA': 'a'*40})
     assert meta['sha'] is None

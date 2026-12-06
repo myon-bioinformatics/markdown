@@ -86,12 +86,10 @@ def collect_revision(env: Mapping[str, str] | None = None) -> dict[str, Any]:
         return value or None
 
     try:
-        record = GH_IDENTITY.repository_metadata(ROOT, repository=REPOSITORY)
+        head = GH_IDENTITY.checkout_head(ROOT)
     except (GH_IDENTITY.GitInspectionError, OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"Pages canonical identity unavailable: {exc}", file=sys.stderr)
         head = {}
-    else:
-        head = record["head"]
     sha = head.get("sha")
     # The short SHA is a presentation value derived from the observed HEAD.
     short_sha = sha[:8] if sha else None

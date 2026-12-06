@@ -1,7 +1,7 @@
 # Pages build metadata
 
 `real_world_pages_report.py` reads the canonical
-`gh_identity.repository_metadata()` v2 record and a separate
+`gh_identity.checkout_head()` observation and a separate
 `gh_identity.git_status()` observation. The adopted GHI source and digest
 are recorded in vendor.lock.json. No tracked-byte scan or public URL probe
 is needed for this report.
