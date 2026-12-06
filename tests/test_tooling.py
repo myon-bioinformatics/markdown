@@ -320,8 +320,8 @@ def test_payload_not_checked_roundtrip(tmp_path, monkeypatch):
     monkeypatch.setattr(diagnostics, "build_record", lambda: record)
     payload = diagnostics.write_outputs(tmp_path, probe=False)
     assert payload["resolver"]["status"] == "not_checked"
-    assert json.loads((tmp_path / diagnostics.JSONL_NAME).read_text()) == payload["metadata"]
-    assert json.loads((tmp_path / diagnostics.JSON_NAME).read_text())["metadata"] == payload["metadata"]
+    assert json.loads((tmp_path / "repository-diagnostics.jsonl").read_text()) == payload["metadata"]
+    assert json.loads((tmp_path / "repository-diagnostics.json").read_text())["metadata"] == payload["metadata"]
     html = (tmp_path / diagnostics.HTML_NAME).read_text(encoding="utf-8")
     assert '<link rel="icon" type="image/png" href="./favicon.png">' in html
     assert '<link rel="apple-touch-icon" href="./icon.png">' in html
@@ -614,7 +614,6 @@ class RepositoryMetadataProducerTests(unittest.TestCase):
                     tooling={"python": platform.python_version()},
                 )
                 self.assertEqual(record, expected)
-                self.assertEqual(json.loads(diagnostics._metadata_jsonl(record)), expected)
             git("checkout", "--detach", "-q")
             with mock.patch.object(diagnostics, "ROOT", root):
                 detached = diagnostics.build_record({}, generated_at=now)
@@ -649,12 +648,12 @@ class RepositoryMetadataProducerTests(unittest.TestCase):
         )
         evidence = {"status": "not_checked"}
         with mock.patch.object(diagnostics.RESOLVER, "resolve_public_github", return_value=evidence) as resolver:
-            payload = diagnostics.build_payload(record, probe=False)
+            payload = diagnostics.RESOLVER.diagnostics_payload(record, probe=False)
             resolver.assert_called_once_with(diagnostics.REPOSITORY, ref="feature/example", path="README.md", probe=False, opener=mock.ANY)
             self.assertIs(payload["metadata"], record)
             self.assertIs(payload["resolver"], evidence)
         detached = {**record, "head": {**record["head"], "branch": None}}
-        self.assertEqual(diagnostics.build_payload(detached)["resolver"]["reason"], "unsupported_ref")
+        self.assertEqual(diagnostics.RESOLVER.diagnostics_payload(detached)["resolver"]["reason"], "unsupported_ref")
 
 
 # ═══ · runtime workflow ══════════════════════════════════════════════════════════════════════════════════

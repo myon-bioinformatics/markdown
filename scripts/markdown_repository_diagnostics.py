@@ -1,13 +1,11 @@
 """Build canonical repository diagnostics JSON/JSONL/HTML for Pages."""
 from __future__ import annotations
 
-import argparse, json, os, platform, sys
+import argparse, os, platform, sys
 from pathlib import Path; from typing import Any, Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "myon-bioinformatics/markdown"
-JSON_NAME = "repository-diagnostics.json"
-JSONL_NAME = "repository-diagnostics.jsonl"
 HTML_NAME = "repository-diagnostics.html"
 
 
@@ -19,31 +17,19 @@ RESOLVER = cli_args.load_vendored("markdown_vendor_github_public_resolver", ROOT
 GH_IDENTITY = cli_args.load_vendored("markdown_ci_gh_identity", ROOT / "vendor/gh_identity.py")
 
 
-def _metadata_jsonl(record: dict[str, Any]) -> str:
-    GH_IDENTITY.validate_repository_metadata(record)
-    return json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
-
-
 def build_record(
     env: Mapping[str, str] | None = None,
     *,
     generated_at: str | None = None,
 ) -> dict[str, Any]:
-    env = os.environ if env is None else env
-    record = GH_IDENTITY.repository_metadata(
+    return GH_IDENTITY.repository_metadata(
         ROOT,
         repository=REPOSITORY,
-        env=env,
+        env=os.environ if env is None else env,
         measurements={"working_tree_bytes": GH_IDENTITY.git_tracked_file_bytes(ROOT)},
         tooling={"python": platform.python_version()},
+        generated_at=generated_at,
     )
-    if generated_at is not None:
-        record["generated_at"] = generated_at
-        GH_IDENTITY.validate_repository_metadata(record)
-    return record
-
-
-build_payload = RESOLVER.diagnostics_payload
 
 
 def page_html() -> str:
@@ -54,15 +40,9 @@ def page_html() -> str:
 
 
 def write_outputs(out_dir: Path, *, probe: bool = True) -> dict[str, Any]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    record = build_record()
-    payload = build_payload(record, probe=probe)
-    (out_dir / JSON_NAME).write_text(
-        json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    (out_dir / JSONL_NAME).write_text(_metadata_jsonl(record), encoding="utf-8")
-    (out_dir / HTML_NAME).write_text(page_html(), encoding="utf-8")
+    """repository-diagnostics.json/.jsonl through the shared resolver writer, plus the page."""
+    payload = RESOLVER.write_diagnostics(out_dir, build_record(), probe=probe)
+    (Path(out_dir) / HTML_NAME).write_text(page_html(), encoding="utf-8")
     return payload
 
 
