@@ -631,7 +631,7 @@ class RepositoryMetadataProducerTests(unittest.TestCase):
             for name in ("PYTHONPATH", "GITHUB_HEAD_REF", "GITHUB_REF_NAME"):
                 env.pop(name, None)
             result = run_cli(
-                standalone / "gh_identity.py", "repo-metadata", "--format", "v1",
+                standalone / "gh_identity.py", "repo-metadata",
                 "--root", str(root), "--repository", diagnostics.REPOSITORY,
                 "--output-dir", str(output),
                 python_options=("-S",), cwd=standalone, env=env,
