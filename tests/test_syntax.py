@@ -2551,6 +2551,42 @@ def test_scanner_handles_tilde_fences_independently() -> None:
     assert scanned[2].is_fence_close
 
 
+def test_doctest_source_matches_fences_only_during_scan_and_open(monkeypatch) -> None:
+    original = md._FENCE_RE
+
+    class CountedMatcher:
+        def __init__(self):
+            self.calls = []
+
+        def match(self, line):
+            self.calls.append(line)
+            return original.match(line)
+
+    observed = CountedMatcher()
+    monkeypatch.setattr(md, "_FENCE_RE", observed)
+    lines = ["intro", "~~~python title=demo.py", ">>> 1 + 1", "2", "~~~",
+             "```text", "not Python", "```", "end"]
+    source = "\n".join(lines) + "\n"
+    expected = "\n\n>>> 1 + 1\n2\n" + "\n" * 5
+    assert md._markdown_doctest_source(source) == expected
+    assert observed.calls == lines + [lines[1], lines[5]]
+
+
+@pytest.mark.parametrize("content", [
+    "", "plain text", "~~~text\ninside\n~~~", "````text\n```inner\n````",
+    "~~~\n## Assistant\n~~~", "~~~\ninside\n~~~\nplain",
+])
+def test_chat_fence_completion_uses_final_scanner_state(content) -> None:
+    message = [{"role": "user", "content": content}]
+    assert md.markdown_to_chat_messages(md.chat_messages_to_markdown(message)) == message
+
+
+@pytest.mark.parametrize("content", ["~~~", "~~~text\ninside", "````\n```"])
+def test_chat_rejects_unclosed_final_fence(content) -> None:
+    with pytest.raises(ValueError, match="unclosed fenced code block"):
+        md.chat_messages_to_markdown([{"role": "user", "content": content}])
+
+
 def test_inline_code_mask_preserves_offsets_and_ignores_unclosed_runs() -> None:
     source = "[live](https://example.test) and `[not](https://hidden.test)` plus `open"
     masked = md._mask_inline_code(source)
