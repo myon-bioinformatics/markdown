@@ -578,8 +578,8 @@ still cap below current PyPI releases (remove each line when the cap is gone):
 - `safehttpx>=0.2.0` — Gradio declares `safehttpx<0.2.0`.
 - `tomlkit>=0.15.2` — Gradio declares `tomlkit<0.15.0`.
 
-CI pins astral-sh/setup-uv to full commit 2a39bcff78b189a5800d31cfcf0205c7a3e8381e
-(v10.3.3) and installs uv version latest. Every other action, including those
+CI pins astral-sh/setup-uv to full commit 36300bab3f61b84e19f32b6bd26b7897f3c7e951
+(v10.4.2) and installs uv version latest. Every other action, including those
 from the actions organization, is also pinned to a full commit SHA with its
 release tag as a comment. Setup actions using Node 24 require runner
 2.327.1 or newer (GitHub-hosted runners are used).
