@@ -546,7 +546,7 @@ Public source placement and automatic Python CI updates: [vendor automation](doc
 
 ## Runtime and development Python policy
 
-The standard-library source runtime requires Python 3.11 or newer, matching the
+The standard-library source runtime requires Python 3.12 or newer, matching the
 installable project's Python floor, so TOML is read with the standard `tomllib` alone.
 Implementation and tests run on the newest Python (3.15 today, following 3.x).
 Python 3.12 is confirmed on every change by a SHA-256 comparison of the converter
@@ -554,7 +554,7 @@ report against the newest version (`python-result-parity`); 3.11 is declared, no
 Recommended: the newest 3.x.
 The separate `runtime-compatibility` CI lane executes those checks with
 `python -S -m unittest`, without installing pytest or any third-party package.
-The uv project requires Python >=3.11 and has no runtime dependencies.
+The uv project requires Python >=3.12 and has no runtime dependencies.
 pytest is a dev dependency with a lower bound only, and every pytest lane
 runs through `uv run pytest` against the committed lock. Standalone users
 copy the file from GitHub; that copy does not need this uv project:
@@ -577,9 +577,6 @@ still cap below current PyPI releases (remove each line when the cap is gone):
 - `pillow>=13.0.0` — Gradio / Streamlit declare `pillow<13` (Pillow 13.0.0+ security fixes).
 - `safehttpx>=0.2.0` — Gradio declares `safehttpx<0.2.0`.
 - `tomlkit>=0.15.2` — Gradio declares `tomlkit<0.15.0`.
-
-Playwright still caps `pyee<15`; on Python 3.11 the lock stays at pyee 13.0.1 because
-newer pyee releases require Python 3.12+. No override is applied for pyee.
 
 CI pins astral-sh/setup-uv to full commit 2a39bcff78b189a5800d31cfcf0205c7a3e8381e
 (v10.3.3) and installs uv version latest. Every other action, including those

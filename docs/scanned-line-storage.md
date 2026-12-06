@@ -5,9 +5,9 @@ field defaults, equality and immutability remain unchanged; per-instance attribu
 dictionaries are removed. No dependencies or public API changes. Code relying on
 the private record's `__dict__` would need adaptation.
 
-The source runtime now requires Python 3.11 or newer, matching the installable
+The source runtime now requires Python 3.12 or newer, matching the installable
 project. Python 3.9 and 3.10 are no longer supported; the dependency-free CI lane
-continues to run the same behavior tests on Python 3.11-3.14.
+continues to run the same behavior tests on Python 3.12-3.14.
 
 ```sh
 uv run pytest -q tests/test_syntax.py -k ScannedLineStorageTests
