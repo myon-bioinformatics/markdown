@@ -495,9 +495,9 @@ Valid info strings retain their existing output, including whitespace and metada
 MIT
 
 
-## Web UI contract v1
+## PySaiyanWeBoo contract v1
 
-`markdown_to_web_ui_v1()` wraps the existing conservative Markdown-to-HTML
+`markdown_to_pswb_v1()` wraps the existing conservative Markdown-to-HTML
 subset in the stable semantic surface defined by
 [`myon-bioinformatics/PySaiyanWeBoo/contract/v1`](https://github.com/myon-bioinformatics/PySaiyanWeBoo/tree/4f43617465a92c912efcd441208e1789b3508d32/contract/v1) (pinned reference: `4f436174`).
 
@@ -512,7 +512,7 @@ It does **not** fetch, vendor, or embed PySaiyanWeBoo CSS. Consumers should pin 
 PySaiyanWeBoo revision they load separately. Theme names are case-sensitive.
 
 Future breaking contract support should use a separate versioned emitter such as
-`markdown_to_web_ui_v2()` rather than silently changing v1 output semantics.
+`markdown_to_pswb_v2()` rather than silently changing v1 output semantics.
 
 This keeps `markdown.py` single-file and standard-library-only.
 

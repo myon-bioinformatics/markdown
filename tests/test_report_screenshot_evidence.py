@@ -20,7 +20,7 @@ def png():
 def test_every_fixture_requires_both_real_pngs(tmp_path, broken):
     kit = os.environ.get("BROWSER_TEST_KIT")
     if not kit:
-        pytest.skip("integration requires the pinned browser-test-kit checkout")
+        pytest.skip("integration requires the pinned BrowserTestKit checkout")
     provenance = tmp_path / "provenance.yaml"
     provenance.write_text("benchmark_fixtures:\n  - {id: first, path: first.html}\n  - {id: second, path: second.html}\n  - {id: ignored, path: readme.md}\n")
     images = check_report_screenshots.required_images(tmp_path / "site", provenance)

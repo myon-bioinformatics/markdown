@@ -324,7 +324,7 @@ above.
   `test_placeholder_like_input_is_left_alone` in `tests/test_syntax.py`.
 - **Generalizable lesson**: an in-band marker needs either escaping of the
   same code points in the input or a code point that sanitized input cannot
-  contain (browser-test-kit's `page_text.py` maps noncharacters U+FDD0-U+FDD2
+  contain (BrowserTestKit's `page_text.py` maps noncharacters U+FDD0-U+FDD2
   to U+FFFD before using them as markers). Always test with input that forges
   a marker. When checking such output, print `repr()`/`ascii()`: how a
   private-use code point renders depends on the font and platform.
