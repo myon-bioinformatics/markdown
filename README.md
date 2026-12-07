@@ -158,9 +158,12 @@ the Markdown using existing strings, paths, temporary files, or QueRyu cache,
 without this library needing to know which storage was used.
 Only a complete fence with exactly the registered language delegates; invalid
 producer data raises the producer error. Callback HTML is trusted by the
-caller, not a generic raw-HTML opt-in. Block IAL is supported; combining
-nonempty callbacks with `raw_html=True` is deliberately rejected so entity
-rewrites cannot modify the producer HTML.
+caller, not a generic raw-HTML opt-in. Block IAL is supported. For trusted
+authored layouts, `raw_html=True` also lets `markdown="1"` containers assemble
+Markdown and registered figures into one HTML fragment. Ordinary prose keeps
+its entity references; callback HTML passes through verbatim, including
+entities in attributes and MathML. The host can embed that completed fragment
+without rebuilding its sections or cards. Raw HTML remains escaped by default.
 
 This optional example requires a revision of ascii_artist providing
 `flow_markdown`, `flow_fence_html`, and `flow_fragment_css`; neither

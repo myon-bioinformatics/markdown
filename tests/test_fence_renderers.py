@@ -34,16 +34,18 @@ class FenceRendererTests(unittest.TestCase):
     def test_default_unknown_and_malformed_fences_remain_code(self):
         def no_call(value):
             self.fail("renderer must not be called")
-        for source in (fence("unknown", "<script>"),
-                       fence("ascii-flow additional", "<script>"),
-                       "\x60\x60\x60ascii-flow\n<script>\n",
-                       "\x60\x60\x60ascii-flow\n<script>\n\x60\x60\x60extra\n",
-                       fence("text", "\x60\x60\x60ascii-flow\n{}")):
-            with self.subTest(source=source):
-                result = md.markdown_to_html(source, fence_renderers={"ascii-flow": no_call})
-                self.assertIn("<pre><code", result)
-                self.assertNotIn("<figure", result)
-                self.assertNotIn("<script>", result)
+        for raw_html in (False, True):
+            for source in (fence("unknown", "<script>"),
+                           fence("ascii-flow additional", "<script>"),
+                           "\x60\x60\x60ascii-flow\n<script>\n",
+                           "\x60\x60\x60ascii-flow\n<script>\n\x60\x60\x60extra\n",
+                           fence("text", "\x60\x60\x60ascii-flow\n{}")):
+                with self.subTest(raw_html=raw_html, source=source):
+                    result = md.markdown_to_html(source, raw_html=raw_html,
+                                                 fence_renderers={"ascii-flow": no_call})
+                    self.assertIn("<pre><code", result)
+                    self.assertNotIn("<figure", result)
+                    self.assertNotIn("<script>", result)
         source = fence("ascii-flow", "<script>")
         self.assertIn('class="language-ascii-flow"', md.markdown_to_html(source))
         self.assertIn("&lt;script&gt;", md.markdown_to_html(source))
@@ -61,21 +63,65 @@ class FenceRendererTests(unittest.TestCase):
 
     def test_callback_failures_are_explicit(self):
         source = fence("custom", "broken")
-        with self.assertRaises(json.JSONDecodeError):
-            md.markdown_to_html(source, fence_renderers={"custom": json.loads})
-        with self.assertRaises(TypeError):
-            md.markdown_to_html(source, fence_renderers={"custom": lambda _: 123})
-        for mapping in ({"bad language": str}, {123: str}, {"custom": None}):
-            with self.assertRaises(ValueError):
-                md.markdown_to_html(source, fence_renderers=mapping)
+        for options in ({}, {"attr_list": True}, {"raw_html": True}, {"raw_html": True, "attr_list": True}):
+            with self.subTest(options=options):
+                with self.assertRaises(json.JSONDecodeError):
+                    md.markdown_to_html(source, **options, fence_renderers={"custom": json.loads})
+                with self.assertRaisesRegex(TypeError, "fence renderer must return HTML text"):
+                    md.markdown_to_html(source, **options, fence_renderers={"custom": lambda _: 123})
+                for mapping in ({"bad language": str}, {123: str}, {"custom": None}):
+                    with self.assertRaises(ValueError):
+                        md.markdown_to_html(source, **options, fence_renderers=mapping)
 
-    def test_attr_list_mode_delegates_and_raw_html_is_explicitly_incompatible(self):
+    def test_attr_list_mode_delegates_with_and_without_raw_html(self):
         source = fence("custom", "body") + "{: #diagram}\n"
-        result = md.markdown_to_html(source, attr_list=True,
-                                     fence_renderers={"custom": lambda body: "<figure>" + body + "</figure>"})
-        self.assertIn('<figure id="diagram">body</figure>', result)
-        with self.assertRaisesRegex(ValueError, "raw_html"):
-            md.markdown_to_html(source, raw_html=True, fence_renderers={"custom": str})
+        for raw_html in (False, True):
+            with self.subTest(raw_html=raw_html):
+                result = md.markdown_to_html(source, attr_list=True, raw_html=raw_html,
+                                             fence_renderers={"custom": lambda body: "<figure>" + body + "</figure>"})
+                self.assertIn('<figure id="diagram">body</figure>', result)
+
+    def test_raw_containers_preserve_provider_html_and_ordinary_entity_rules(self):
+        rendered = ('\n<math xmlns="http://www.w3.org/1998/Math/MathML" data-note="&amp;lt; &#60; &#x3c; &quot;">\n'
+                    '<mfrac><mi>a</mi><mi>b</mi></mfrac><mtext>&amp;copy; &amp;#60;</mtext>\n</math>\n\n')
+        source = ('<div class="grid" markdown="1">\n'
+                  '<div class="card" markdown="1">\n'
+                  '### Fraction\n\nText &lt;b&gt; &amp; c\n\n'
+                  '`&lt;`\n\n' + fence("math", "fraction") +
+                  '\n</div>\n\n## After\n\n</div>\n')
+        result = md.markdown_to_html(source, raw_html=True, fence_renderers={"math": lambda _: rendered})
+        self.assertEqual(result, '<div class="grid">\n<div class="card">\n<h3>Fraction</h3>\n'
+                         '<p>Text &lt;b&gt; &amp; c</p>\n<p><code>&amp;lt;</code></p>\n' + rendered +
+                         '\n</div>\n<h2>After</h2>\n</div>\n')
+        escaped = md.markdown_to_html(source, fence_renderers={"math": lambda _: rendered})
+        self.assertNotIn('<div class="grid">', escaped)
+        self.assertIn('&lt;div class="grid" markdown="1"&gt;', escaped)
+        self.assertIn(rendered, escaped)
+
+    def test_fenced_container_tags_do_not_close_or_nest_raw_containers(self):
+        body = '</div>\n<div>\n\x60\x60\x60\n<script> &amp;'
+        for language in ("custom", "unknown"):
+            for marker in ("~~~~", "\x60\x60\x60\x60"):
+                calls = []
+                def render(value):
+                    calls.append(value)
+                    return '<figure>' + html.escape(value) + '</figure>'
+                with self.subTest(language=language, marker=marker):
+                    source = '<div markdown="1">\n' + fence(language, body, marker) + '\n## After\n</div>\n'
+                    result = md.markdown_to_html(source, raw_html=True, fence_renderers={"custom": render})
+                    self.assertEqual(calls, [body] if language == "custom" else [])
+                    self.assertTrue(result.startswith('<div>\n'), result)
+                    self.assertTrue(result.endswith('<h2>After</h2>\n</div>\n'), result)
+                    self.assertIn('&lt;/div&gt;', result)
+                    self.assertNotIn('<script>', result)
+
+    def test_provider_text_is_not_reinterpreted_during_restoration(self):
+        first = '<figure>\x00markdown-fence-1\x00 &amp;lt;</figure>'
+        second = '<figure>second &amp;copy;</figure>'
+        rendered = {"first": first, "second": second}
+        source = '\x00markdown-fence-0\x00\n\n' + fence("custom", "first") + '\n' + fence("custom", "second")
+        result = md.markdown_to_html(source, raw_html=True, fence_renderers={"custom": rendered.__getitem__})
+        self.assertEqual(result, '<p>\ufffdmarkdown-fence-0\ufffd</p>\n' + first + '\n' + second + '\n')
 
     def test_callbacks_are_call_local(self):
         source = fence("custom", "hello")
