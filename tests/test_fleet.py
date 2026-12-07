@@ -25,7 +25,6 @@ REQUIRED_BINDINGS = {
     "vendor/Ironmate-LICENSE": ("myon-bioinformatics/Ironmate", "LICENSE"),
     "vendor/MAKIMONO-LICENSE": ("myon-bioinformatics/MAKIMONO", "LICENSE"),
     "vendor/github_public_resolver.py": ("myon-bioinformatics/MAKIMONO", "src/makimono/github_public_resolver.py"),
-    "vendor/njs_launch.py": (fleet.PARENT, "njs_launch.py"),
     "vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py"),
 }
 
