@@ -21,7 +21,7 @@ dependency beyond Playwright's own browser download.
 
 from __future__ import annotations
 
-import argparse, html as html_module, json, os, re, subprocess, sys
+import argparse, html as html_module, json, re, subprocess, sys
 from collections.abc import Mapping; from pathlib import Path; from typing import Any
 
 import yaml
@@ -73,86 +73,25 @@ def _screenshot(file_uri: str, png_path: Path) -> bool:
 
 
 def collect_revision(env: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """Adapt canonical checkout identity and separate status to flat Pages metadata.
+    """Collect checkout identity and status with gh_identity; PySaiyanWeBoo's build_meta() assembles the record.
 
     Identity is all-or-unknown if the canonical producer cannot measure it.
     ``dirty`` is null on failed/truncated observation, never falsely clean.
     See docs/pages-build-metadata.md for the current contract.
     """
-    environ = os.environ if env is None else env
-
-    def _env(name: str) -> str | None:
-        value = (environ.get(name) or "").strip()
-        return value or None
+    import pysaiyanweboo
 
     try:
         head = GH_IDENTITY.checkout_head(ROOT)
     except (GH_IDENTITY.GitInspectionError, OSError, subprocess.SubprocessError, ValueError) as exc:
         print(f"Pages canonical identity unavailable: {exc}", file=sys.stderr)
-        head = {}
-    sha = head.get("sha")
-    # The short SHA is a presentation value derived from the observed HEAD.
-    short_sha = sha[:8] if sha else None
-    ref = head.get("branch")
-    committed_at = head.get("timestamp")
-    subject = head.get("subject")
-
+        head = None
     try:
-        observation = GH_IDENTITY.git_status(ROOT)
+        status = GH_IDENTITY.git_status(ROOT)
     except (GH_IDENTITY.GitInspectionError, ValueError) as exc:
         print(f"Pages dirty observation unavailable: {exc}", file=sys.stderr)
-        dirty = None
-    else:
-        dirty = None if observation["truncated"] else not observation["clean"]
-
-    repo = _env("GITHUB_REPOSITORY")
-    server = (_env("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
-    commit_url = f"{server}/{repo}/commit/{sha}" if sha and repo else None
-
-    version = getattr(md, "__version__", None)
-    if version is not None:
-        version = str(version)
-
-    return {
-        "version": version,
-        "sha": sha,
-        "shortSha": short_sha,
-        "ref": ref,
-        "committedAt": committed_at,
-        "subject": subject,
-        "commitUrl": commit_url,
-        "dirty": dirty,
-    }
-
-
-def _revision_html(revision: Mapping[str, Any]) -> str:
-    parts: list[str] = []
-    version = revision.get("version")
-    if version:
-        parts.append(f"Version {html_module.escape(str(version))}")
-
-    short = revision.get("shortSha") or "unknown"
-    sha = revision.get("sha")
-    title = f' title="{html_module.escape(str(sha))}"' if sha else ""
-    commit_url = revision.get("commitUrl")
-    label = f"Commit {html_module.escape(str(short))}"
-    if commit_url:
-        parts.append(f'<a href="{html_module.escape(str(commit_url))}"{title}>{label}</a>')
-    else:
-        parts.append(f"<span{title}>{label}</span>")
-
-    if revision.get("ref"):
-        parts.append(html_module.escape(str(revision["ref"])))
-    if revision.get("committedAt"):
-        parts.append(html_module.escape(str(revision["committedAt"])))
-    if revision.get("subject"):
-        parts.append(html_module.escape(str(revision["subject"])))
-    if revision.get("dirty") is True:
-        parts.append("(dirty)")
-    elif revision.get("dirty") is None:
-        parts.append("(dirty unknown)")
-
-    return f'<p id="build-meta" class="ui-muted">{" · ".join(parts)}</p>'
+        status = None
+    return pysaiyanweboo.build_meta(head, status=status, env=env, version=getattr(md, "__version__", None))
 
 
 def build_report(out_dir: Path, revision: Mapping[str, Any] | None = None) -> None:
@@ -240,7 +179,7 @@ def _report_html(rows: list[dict[str, Any]], revision: Mapping[str, Any]) -> str
         "offline -- no live fetch of the real site happens in this report. "
         "See <code>tests/test_benchmarks.py</code> for the exact "
         "construct-count assertions this data backs.</p>"
-        f"{_revision_html(revision)}"
+        f"{pysaiyanweboo.build_meta_html(revision)}"
         f"{body}</main>"
     )
     return pysaiyanweboo.render_document(

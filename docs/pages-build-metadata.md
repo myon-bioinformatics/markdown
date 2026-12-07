@@ -1,10 +1,13 @@
 # Pages build metadata
 
-`real_world_pages_report.py` reads the canonical
+`real_world_pages_report.py` collects the canonical
 `gh_identity.checkout_head()` observation and a separate
-`gh_identity.git_status()` observation. The adopted GHI source and digest
-are recorded in vendor.lock.json. No tracked-byte scan or public URL probe
-is needed for this report.
+`gh_identity.git_status()` observation, and PySaiyanWeBoo assembles and
+shows them: `pysaiyanweboo.build_meta()` builds the record and
+`pysaiyanweboo.build_meta_html()` renders the `#build-meta` line (the same
+pair MAKIMONO uses). The adopted GHI source and digest are recorded in
+vendor.lock.json. No tracked-byte scan or public URL probe is needed for
+this report.
 
 The flat page fields are `version`, `sha`, `shortSha`, `ref`,
 `committedAt`, `subject`, `commitUrl` and `dirty`. The short SHA is

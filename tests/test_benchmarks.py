@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+import pysaiyanweboo
 import pytest
 import yaml
 
@@ -579,7 +580,7 @@ def test_revision_uses_only_canonical_identity_and_separate_status(monkeypatch):
     monkeypatch.setattr(report.GH_IDENTITY, "git_status",
                         lambda root: {"clean": False, "truncated": True})
     assert report.collect_revision(env) == expected
-    assert "(dirty unknown)" in report._revision_html(expected)
+    assert "(dirty unknown)" in pysaiyanweboo.build_meta_html(expected)
 
 
 def _checkout(tmp_path):
@@ -659,7 +660,7 @@ def test_status_failure_does_not_erase_identity(tmp_path, monkeypatch, failure):
     meta = report.collect_revision({})
     assert meta['sha'] == git('rev-parse', 'HEAD')
     assert meta['dirty'] is None
-    assert '(dirty unknown)' in report._revision_html(meta)
+    assert '(dirty unknown)' in pysaiyanweboo.build_meta_html(meta)
 
 
 @pytest.mark.parametrize("failure", ["validation", "git"] )
