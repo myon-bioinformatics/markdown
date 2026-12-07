@@ -167,6 +167,34 @@ This optional example requires a revision of ascii_artist providing
 library imports the other automatically or adds a runtime dependency.
 
 
+### Structured rich Markdown input (TOON)
+
+The caller supplies the official TOON codec and chooses trusted callbacks.
+Markdown owns the bounded envelope and dispatch, not producer schemas,
+HTML/CSS or codec implementation:
+
+~~~python
+import markdown as md
+import toon_format
+from ascii_artist import figure_fence_html
+
+source = md.code_block(toon_format.dumps({
+    "renderer": "ascii-figure", "value": figure_spec,
+}), "toon")
+render = md.toon_fence_renderer(
+    toon_format, text_renderers={"ascii-figure": figure_fence_html},
+)
+body = md.markdown_to_html(source, fence_renderers={"toon": render})
+~~~
+
+A value renderer receives the decoded value directly (for example a math
+formula constructor). A text renderer receives bounded JSON for an existing
+fence API. Only the caller's selected names are accepted; the input cannot
+register code or import providers. The codec is optional and never imported
+by Markdown. The transport limits are 64 KiB UTF-8 input, 8,192 completed
+object/member units and 256 KiB UTF-8 JSON transfer to text callbacks.
+The producer remains responsible for its own data bounds and validation.
+
 ## Distribution and vendoring names
 
 This repository intentionally separates the **vendored filename** from the planned **PyPI/import name**.
