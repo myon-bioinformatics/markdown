@@ -23,8 +23,8 @@ REQUIRED_BINDINGS = {
     "vendor/gh_identity-LICENSE": ("myon-bioinformatics/gh_identity", "LICENSE"),
     "vendor/myon-bioinformatics-LICENSE": (fleet.PARENT, "LICENSE"),
     "vendor/Ironmate-LICENSE": ("myon-bioinformatics/Ironmate", "LICENSE"),
-    "vendor/mcp-toolcall-lab-LICENSE": ("myon-bioinformatics/mcp-toolcall-lab", "LICENSE"),
-    "vendor/github_public_resolver.py": ("myon-bioinformatics/mcp-toolcall-lab", "src/mcp_toolcall_lab/github_public_resolver.py"),
+    "vendor/MAKIMONO-LICENSE": ("myon-bioinformatics/MAKIMONO", "LICENSE"),
+    "vendor/github_public_resolver.py": ("myon-bioinformatics/MAKIMONO", "src/makimono/github_public_resolver.py"),
     "vendor/njs_launch.py": (fleet.PARENT, "njs_launch.py"),
     "vendor/fleet_check.py": (fleet.PARENT, "fleet_check.py"),
 }
@@ -60,7 +60,7 @@ def test_vendor_lock_matches_checked_in_bytes_and_sources():
 def test_vendor_bindings_are_required_without_freezing_the_inventory(tmp_path, change, error):
     data = json.loads((ROOT / "vendor.lock.json").read_text(encoding="utf-8"))
     rows = data["files"]
-    license_path = "vendor/mcp-toolcall-lab-LICENSE"
+    license_path = "vendor/MAKIMONO-LICENSE"
     original = next(row for row in rows if row["destination"] == license_path)
     if change == "missing":
         rows.remove(original)
@@ -69,14 +69,14 @@ def test_vendor_bindings_are_required_without_freezing_the_inventory(tmp_path, c
     elif change in ("duplicate", "casefold-duplicate"):
         duplicate = original.copy()
         if change == "casefold-duplicate":
-            duplicate["destination"] = "vendor/MCP-TOOLCALL-LAB-license"
+            duplicate["destination"] = "vendor/MAKIMONO-license"
         rows.append(duplicate)
     elif change in ("extra", "drift"):
         # A second valid destination from an already named repository used to fail.
         rows.append(dict(original, destination="vendor/extra-LICENSE"))
     for row in rows:
         path = row["destination"]
-        source = license_path if path in ("vendor/extra-LICENSE", "vendor/MCP-TOOLCALL-LAB-license") else path
+        source = license_path if path in ("vendor/extra-LICENSE", "vendor/MAKIMONO-license") else path
         body = (ROOT / source).read_bytes()
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)

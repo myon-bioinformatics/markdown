@@ -51,7 +51,7 @@ unsupported_examples:
       {{ page.title }}
     note: >
       Liquid {% %} / {{ }}, YAML front matter, Jekyll includes, tags, and baseurl
-      stay out of markdown.py (those belong in mcp-toolcall-lab). Conversion
+      stay out of markdown.py (those belong in MAKIMONO). Conversion
       leaves them unchanged.
 
 supported_examples:

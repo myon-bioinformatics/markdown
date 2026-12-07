@@ -523,7 +523,7 @@ GitHub Pages publishes the shared repository metadata contract as
 `repository-diagnostics.json`, a one-record `repository-diagnostics.jsonl`,
 and `repository-diagnostics.html`. The metadata contract is pinned from
 Ironmate, anonymous public GitHub observations are pinned from
-mcp-toolcall-lab, and the HTML renderer is the PySaiyanWeBoo commit pinned by
+MAKIMONO, and the HTML renderer is the PySaiyanWeBoo commit pinned by
 the parent's `reusable-pages-static.yml` (the same one that renders the guide). Network failures remain `unverified`; no GitHub token is used
 by the public resolver.
 
