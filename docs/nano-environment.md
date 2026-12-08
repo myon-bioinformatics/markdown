@@ -17,8 +17,7 @@ Docker-based integration and browser tests remain separate, valid environments.
 - Child source: `f04d233d2edc63650439fbb7692434e9f2c66266`. The recipe downloads
   five exact source/license/manifest files into scratch, not your current checkout.
 - Existing trusted **CPython 3.12**, **uv** (measured with 0.13.4), and a POSIX shell.
-  The preparer requires Python 3.11+, but this recipe deliberately uses the tested
-  3.12 lane. It never downloads Python. Native wheels must exist for your OS/ABI;
+  The preparer requires Python 3.12+ (the tested lane). It never downloads Python. Native wheels must exist for your OS/ABI;
   the measured host was Linux x86_64. Windows/other ABI parity is not established.
 
 Do not replace the pins with `main` or remove hash checks when a source changes.
