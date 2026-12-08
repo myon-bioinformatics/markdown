@@ -399,7 +399,7 @@ def test_ci_verifies_lock_without_promote_or_update():
     resolve = jobs["resolve-vendor"]["steps"]
     test = jobs["test"]["steps"]
     assert jobs["resolve-vendor"]["permissions"] == jobs["test"]["permissions"] == {"contents": "read"}
-    assert any(s.get("run") == "python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json" for s in resolve)
+    assert any(s.get("run") == "python -S .vendor-sync-tools/tools/vendor_sync.py check --manifest vendor.lock.json" for s in resolve)
     assert not any("vendor_sync.py recreate" in s.get("run", "") for steps in (resolve, test) for s in steps)
     needs = jobs["test"]["needs"]
     assert "resolve-vendor" in ([needs] if isinstance(needs, str) else needs)
@@ -459,7 +459,7 @@ def test_locked_baseline_runs_automatically_without_candidate_snapshot():
     assert steps[load]["run"] == GHI_LOAD_COMMAND
     assert steps[recreate]["shell"] == "bash"
     assert steps[recreate]["run"].splitlines() == [
-        "python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json",
+        "python -S .vendor-sync-tools/tools/vendor_sync.py recreate --manifest vendor.lock.json",
     ]
     tool = next(s for s in steps if s.get("name") == "Fetch pinned shared vendor tool")
     assert tool["with"]["ref"] == VENDOR_SYNC_PIN

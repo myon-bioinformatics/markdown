@@ -57,7 +57,7 @@ jobs:
           path: .vendor-sync-tools
           persist-credentials: false
       - name: Verify checked-in vendor copies
-        run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
+        run: python -S .vendor-sync-tools/tools/vendor_sync.py check --manifest vendor.lock.json
 
   changes:
     name: Change detection
@@ -103,7 +103,7 @@ jobs:
           path: .vendor-sync-tools
           persist-credentials: false
       - name: Verify checked-in vendor copies
-        run: python -S .vendor-sync-tools/vendor_sync.py check --manifest vendor.lock.json
+        run: python -S .vendor-sync-tools/tools/vendor_sync.py check --manifest vendor.lock.json
       - name: Verify enrolled GHI is stdlib-loadable
         run: python -S vendor/gh_identity.py capabilities
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -241,7 +241,7 @@ jobs:
     # recreate verifies the checkout before and after fetching the locked snapshot.
     - name: Recreate locked vendor files from GitHub
       shell: bash
-      run: python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
+      run: python -S .vendor-sync-tools/tools/vendor_sync.py recreate --manifest vendor.lock.json
     - name: Verify enrolled GHI is stdlib-loadable
       run: python -S vendor/gh_identity.py capabilities
     - name: Fetch xprobe JUnit importer from main

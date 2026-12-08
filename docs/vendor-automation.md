@@ -29,7 +29,7 @@ set -euo pipefail
 [[ "$VENDOR_SYNC_REF" =~ ^[0-9a-f]{40}$ ]]
 git clone https://github.com/myon-bioinformatics/myon-bioinformatics.git .vendor-sync-tools
 git -C .vendor-sync-tools checkout --detach "$VENDOR_SYNC_REF"
-python -S .vendor-sync-tools/vendor_sync.py recreate --manifest vendor.lock.json
+python -S .vendor-sync-tools/tools/vendor_sync.py recreate --manifest vendor.lock.json
 ```
 
 Run `recreate` in an isolated checkout. It fetches each locked file into empty
