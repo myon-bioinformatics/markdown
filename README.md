@@ -231,6 +231,10 @@ Ironmate is a vendored consumer: changes are developed here first, then a review
   `:::details` form.
 - `markdown_to_dom(markdown)` converts through the existing
   `markdown_to_html()` subset and then parses the sanitized tree.
+- `markdown_to_blocks(markdown)` / `blocks_to_markdown(blocks)` give and take a flat list of blocks (heading, text, quote,
+  item, table, code, rule; text in `runs` with bold, italic, strike, code and href) for a writer that knows no Markdown,
+  such as Ironmate's `page_ooxml` (Word, PowerPoint, Excel). What a block cannot say (an image, a footnote, an alert's
+  marker, a fence of any language) stays as the Markdown that was typed, so it comes back.
 
 The boundary is intentionally conservative: `script` / `style` subtrees,
 event attributes such as `onclick`, inline `style=`, and unsafe absolute URL

@@ -1850,3 +1850,33 @@ def test_argparse_boolean_optional_action_name():
     result = md.argparse_to_markdown(parser)
 
     assert "| --feature, --no-feature | no | 0 |  |  |  |  | boolean_optional | Toggle feature |" in result
+
+
+def test_markdown_to_blocks_and_back_keeps_what_was_typed():
+    """📄 Markdown as flat blocks for a writer that knows no Markdown, and the Markdown of those blocks."""
+    source = (
+        "# 題 *x*\n\n本文 **太字** と *斜体* と `code` と ~~消し~~ と [リンク](https://example.com)。\n二行目  \n改行後\n\n"
+        "> 引用 **強**\n> 続き\n\n> [!NOTE]\n> hello\n\n- a\n    - b **c**\n        1. d\n- [ ] todo\n- [x] done\n\n1. one\n2. two\n\n"
+        "| h1 | h2 |\n| --- | --- |\n| **a** | b |\n\n```latex\nE = mc^2\n```\n\n---\n\n![絵](pic.png) 脚注[^1]\n\n[^1]: 注の中身\n")
+    blocks = md.markdown_to_blocks(source)
+    assert [block["kind"] for block in blocks] == ["heading", "text", "quote", "quote", *["item"] * 7, "table", "code", "rule", "text", "text"]
+    assert blocks[0] == {"kind": "heading", "level": 1, "text": "題 x", "runs": [{"text": "題 "}, {"text": "x", "italic": True}]}
+    assert blocks[1]["text"] == "本文 太字 と 斜体 と code と 消し と リンク。 二行目\n改行後"
+    assert blocks[1]["runs"][1:8:2] == [{"text": "太字", "bold": True}, {"text": "斜体", "italic": True}, {"text": "code", "code": True},
+                                         {"text": "消し", "strike": True}]
+    assert {"text": "リンク", "href": "https://example.com"} in blocks[1]["runs"]
+    assert blocks[3]["text"] == "[!NOTE]\nhello"                                             # an alert stays its Markdown
+    assert [(block["depth"], block["mark"], block["text"]) for block in blocks[4:11]] == [
+        (0, "•", "a"), (1, "•", "b c"), (2, "1.", "d"), (0, "☐", "todo"), (0, "☑", "done"), (0, "1.", "one"), (0, "2.", "two")]
+    assert blocks[11] == {"kind": "table", "rows": [["h1", "h2"], ["a", "b"]]}
+    assert blocks[12] == {"kind": "code", "lang": "latex", "text": "E = mc^2"} and blocks[13] == {"kind": "rule"}
+    assert [block["text"] for block in blocks[14:]] == ["![絵](pic.png) 脚注[^1]", "[^1]: 注の中身"]   # image and footnote: as typed
+    written = md.blocks_to_markdown(blocks)
+    assert md.markdown_to_blocks(written) == blocks and md.blocks_to_markdown(md.markdown_to_blocks(written)) == written
+    assert "- [ ] todo\n- [x] done\n\n1. one\n2. two\n" in written and "> [!NOTE]\n> hello\n" in written
+    assert "```latex\nE = mc^2\n```" in written and "| h1 | h2 |" in written and written.endswith("[^1]: 注の中身\n")
+    assert md.markdown_to_blocks("") == [] and md.blocks_to_markdown([]) == ""
+    # a block without runs is its text; a fence that holds a fence grows; words are not escaped
+    assert md.blocks_to_markdown([{"kind": "text", "text": "a *b*"}, {"kind": "code", "lang": "md", "text": "```\nx\n```"},
+                                  {"kind": "item", "depth": 0, "mark": "•", "text": "i"}]) == "a *b*\n\n````md\n```\nx\n```\n````\n\n- i\n"
+    assert md.blocks_to_markdown([{"kind": "text", "text": " b ", "runs": [{"text": " b ", "bold": True, "italic": True, "href": "u"}]}]) == "[ ***b*** ](u)\n"
