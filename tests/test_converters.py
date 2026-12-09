@@ -1875,6 +1875,10 @@ def test_markdown_to_blocks_and_back_keeps_what_was_typed():
     assert md.markdown_to_blocks(written) == blocks and md.blocks_to_markdown(md.markdown_to_blocks(written)) == written
     assert "- [ ] todo\n- [x] done\n\n1. one\n2. two\n" in written and "> [!NOTE]\n> hello\n" in written
     assert "```latex\nE = mc^2\n```" in written and "| h1 | h2 |" in written and written.endswith("[^1]: 注の中身\n")
+    folded = md.markdown_to_blocks(":::details 表示\n本文 **b**\n:::\n\nafter\n")                       # a container: its lines as typed
+    assert [(block["kind"], block["text"]) for block in folded] == [("text", ":::details 表示"), ("text", "本文 b"), ("text", ":::"), ("text", "after")]
+    assert md.blocks_to_markdown(folded) == ":::details 表示\n\n本文 **b**\n\n:::\n\nafter\n"
+    assert md.markdown_to_blocks(md.blocks_to_markdown(folded)) == folded
     assert md.markdown_to_blocks("") == [] and md.blocks_to_markdown([]) == ""
     # a block without runs is its text; a fence that holds a fence grows; words are not escaped
     assert md.blocks_to_markdown([{"kind": "text", "text": "a *b*"}, {"kind": "code", "lang": "md", "text": "```\nx\n```"},

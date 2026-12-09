@@ -4030,7 +4030,8 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
     ``runs`` is the text in pieces, each ``{text}`` with ``bold``, ``italic``, ``strike``, ``code`` (true) and
     ``href`` where they apply; ``text`` is the same words without them. What a block cannot say stays as the
     Markdown that was typed, so :func:`blocks_to_markdown` gives it back: an image (``![alt](src)``), a footnote
-    (``[^1]``, ``[^1]: …``), an alert's ``[!NOTE]``; a fence of any language is a ``code`` block with its ``lang``.
+    (``[^1]``, ``[^1]: …``), an alert's ``[!NOTE]``, a ``:::details`` container's two lines; a fence of any language is a
+    ``code`` block with its ``lang``.
     """
     blocks: list[dict[str, Any]] = []
 
@@ -4114,6 +4115,11 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
                 told = [child for child in node.children if child.tag == "p" and "markdown-alert-title" not in child.attrs.get("class", "")]
                 said("quote", [HtmlNode("text", text=f"[!{node.attrs['data-alert']}]"), *(
                     part for child in told for part in (HtmlNode("element", tag="br"), *child.children))])
+            elif node.tag == "details":                      # a :::details container: its two lines as typed, its body as blocks
+                said("text", [HtmlNode("text", text=":::details " + " ".join(
+                    html_text_content(child) for child in node.children if child.tag == "summary").strip())])
+                walk([child for child in node.children if child.tag != "summary"], kind)
+                said("text", [HtmlNode("text", text=":::")])
             elif node.tag == "section" and "footnotes" in node.attrs.get("class", ""):
                 walk(node.children, "footnotes")
             elif node.tag == "p":
