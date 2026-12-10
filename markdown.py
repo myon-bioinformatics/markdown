@@ -150,8 +150,8 @@ __all__ = [
     "UNSUPPORTED",
 ]
 
-import argparse, ast, calendar as calendar_module, configparser, contextvars, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
-from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Callable, Literal, Mapping; from urllib.parse import urljoin, urlparse
+import argparse, ast, calendar as calendar_module, configparser, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
+from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Callable, Iterable, Literal, Mapping; from urllib.parse import urljoin, urlparse
 
 
 # ---------------------------------------------------------------------------
@@ -1018,11 +1018,6 @@ def slugify(text: str) -> str:
     return "".join(chars)
 
 
-# (heading slug by line position, line positions of the current alert body) while an alert body is rendered with ids.
-_HEADING_ID_CONTEXT: contextvars.ContextVar[tuple[dict, list] | None] = contextvars.ContextVar(
-    "markdown_heading_id_context", default=None)
-
-
 def _render_alert_body_with_heading_ids(
     body_markdown: str,
     heading_context: tuple[dict, list],
@@ -1034,11 +1029,7 @@ def _render_alert_body_with_heading_ids(
     body line, so the positions are shifted by the same number of lines."""
     body = body_markdown.strip("\n")
     dropped = len(body_markdown) - len(body_markdown.lstrip("\n"))
-    token = _HEADING_ID_CONTEXT.set((heading_context[0], body_positions[dropped:]))
-    try:
-        return markdown_to_html(body)
-    finally:
-        _HEADING_ID_CONTEXT.reset(token)
+    return _markdown_to_html_run(body, {}, (heading_context[0], body_positions[dropped:]))
 
 
 def _legacy_heading_anchors(content: str) -> list[tuple[int, str]]:
@@ -1174,7 +1165,8 @@ def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int
     return found
 
 
-def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
+def _heading_anchors(content: str, *, raw_html: bool = False,
+                     reserved_ids: Iterable[str] = ()) -> list[tuple[int, int, str, str]]:
     """The ATX headings that ``markdown_to_html`` renders, as ``(position, level, title, slug)``, in document order.
 
     This is the one scan behind ``table_of_contents()`` and ``markdown_to_html(heading_ids=True)``, so the table of
@@ -1186,10 +1178,19 @@ def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
     not in document order. A rendered heading that the earlier table of contents did not list takes the next free suffix,
     so ``<!--\n## a\n-->\n# a`` gives ``a-1``, ``a``.
     The position is the line number in the outermost document (``str.splitlines()``, from 0)."""
+    slug_counts = dict.fromkeys(reserved_ids, 0)
+    if raw_html:
+        # Use the actual HTML-block splitter; Markdown runs and markdown="1"
+        # bodies share source positions. No fence renderer is called by the scan.
+        rendered: list[tuple[int, int, str]] = []
+        raw_ids: set[str] = set()
+        _markdown_to_html_blocks(content, raw_html=True, attr_list=False, scan=(rendered, raw_ids))
+        slug_counts.update(dict.fromkeys(raw_ids, 0))
+        return [(position, level, title, _unique_slug(base, slug_counts))
+                for position, level, title in rendered if (base := slugify(title))]
     lines = content.splitlines()
     positions = list(range(len(lines)))
     rendered = _rendered_headings(lines, positions)
-    slug_counts: dict[str, int] = {}
     # Number first the headings that were listed before the alignment (this keeps every id that was already assigned),
     # then, in document order, the rendered headings that were not listed then (HTML comments, alert bodies).
     slugs: dict[int, str] = {}
@@ -1206,6 +1207,8 @@ def table_of_contents(
     *,
     min_level: int = 1,
     max_level: int = 6,
+    raw_html: bool = False,
+    reserved_ids: Iterable[str] = (),
 ) -> str:
     """Generate a Markdown bullet list from the ATX headings that ``markdown_to_html`` renders.
 
@@ -1223,8 +1226,12 @@ def table_of_contents(
 
     Labels are escaped plain text, so heading links cannot create nested links.
     Inline text follows ``slugify``'s lightweight subset. Setext headings,
-    nested headings, and raw HTML block semantics are outside the supported
-    input subset; this is not a complete GitHub Markdown renderer.
+    and nested headings are outside the supported input subset. With
+    raw_html=True, use the same raw HTML block boundaries as markdown_to_html:
+    raw HTML itself is not listed, but Markdown inside markdown="1" is listed.
+    Empty slugs are omitted in this mode; raw HTML ids and reserved_ids are
+    reserved before allocating heading ids in document order. This is not a
+    complete GitHub Markdown renderer.
 
     :param content: Markdown source string.
     :param min_level: Minimum heading level (1..6) to include.
@@ -1240,7 +1247,7 @@ def table_of_contents(
     items: list[str] = []
     level_stack: list[int] = []
 
-    for _index, lvl, title, slug in _heading_anchors(content):
+    for _index, lvl, title, slug in _heading_anchors(content, raw_html=raw_html, reserved_ids=reserved_ids):
         if not min_level <= lvl <= max_level:
             continue
 
@@ -5346,7 +5353,7 @@ def _consume_blockquote(
 
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
-                     heading_ids: bool = False) -> str:
+                     heading_ids: bool = False, reserved_ids: Iterable[str] = ()) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5382,7 +5389,12 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       for example ``<!--\n## a\n-->\n# a`` gives ``a-1`` for the heading in the comment and ``a`` for
       ``# a``. Ids that were already assigned before the alignment never change.
       Setext headings are not rendered by either.
-      It cannot be combined with ``raw_html`` or ``attr_list`` (``ValueError``).
+      With ``raw_html=True``, use the same HTML block boundaries as rendering,
+      including nested ``markdown="1"`` containers. Raw HTML is left intact;
+      generated ids skip empty slugs and reserve literal raw HTML ids and
+      ``reserved_ids`` (e.g. enclosing page ids). Pass the same options to
+      ``table_of_contents``. Ids emitted by fence callbacks are the caller's
+      responsibility. ``attr_list`` remains incompatible (``ValueError``).
 
     ``fence_renderers`` optionally maps an exact fence language to a trusted
     caller-provided HTML renderer, for example ascii_artist's flow_fence_html.
@@ -5465,21 +5477,24 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
-    if heading_ids and (raw_html or attr_list):
-        raise ValueError("heading_ids cannot be combined with raw_html or attr_list")
+    if heading_ids and attr_list:
+        raise ValueError("heading_ids cannot be combined with attr_list")
+    heading_slugs = ({position: slug for position, _level, _title, slug in
+                      _heading_anchors(content, raw_html=raw_html, reserved_ids=reserved_ids)}
+                     if heading_ids else None)
     if raw_html or attr_list:
         return _markdown_to_html_blocks(content, raw_html=raw_html, attr_list=attr_list,
-                                        fence_renderers=renderers)
+                                        fence_renderers=renderers, heading_slugs=heading_slugs)
+    context = None if heading_slugs is None else (heading_slugs, list(range(len(content.splitlines()))))
+    return _markdown_to_html_run(content, renderers, context)
+
+
+def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], str]],
+                          context: tuple[dict, list] | None = None) -> str:
+    """Render a Markdown run with optional document-wide heading positions."""
     # Sanitize before all parsing paths, including fenced code: html.escape
     # leaves NUL intact, and input must not forge internal NUL placeholders.
-    nested = _HEADING_ID_CONTEXT.get()
-    if nested is not None:
-        heading_slugs, line_positions = nested
-    elif heading_ids:
-        line_positions = list(range(len(content.splitlines())))
-        heading_slugs = {position: slug for position, _level, _title, slug in _heading_anchors(content)}
-    else:
-        heading_slugs, line_positions = None, None
+    heading_slugs, line_positions = context if context is not None else (None, None)
     content = content.replace("\x00", "\ufffd")
     source_lines = content.splitlines()
     source_index: list[int] = []
@@ -5812,14 +5827,37 @@ def _with_block_attrs(html: str, parsed: dict[str, Any]) -> str:
     return f"{match.group('lead')}{attrs}{extra}>" + html[match.end():]
 
 
+class _RawHeadingIds(HTMLParser):
+    """Collect literal raw-block ids before allocating Markdown heading ids."""
+    def __init__(self, ids: set[str]) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ids = ids
+
+    def handle_starttag(self, tag, attrs):
+        self.ids.update(value for name, value in attrs if name == "id" and value is not None)
+
+
 def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
-                             fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
+                             fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
+                             heading_slugs: dict | None = None, offset: int = 0,
+                             scan: tuple[list, set] | None = None) -> str:
     """``markdown_to_html`` with HTML blocks and/or block IALs (see its docstring)."""
     lines = content.replace("\x00", "\ufffd").splitlines()
     out: list[str] = []
     buf: list[str] = []
 
-    def render(md_lines: list[str]) -> str:
+    def raw(markup: str) -> None:
+        if scan is None:
+            out.append(markup)
+        else:
+            parser = _RawHeadingIds(scan[1])
+            parser.feed(markup)
+            parser.close()
+
+    def render(md_lines: list[str], start: int = 0) -> str:
+        if scan is not None:
+            scan[0].extend(_rendered_headings(md_lines, list(range(offset + start, offset + start + len(md_lines)))))
+            return ""
         # Source NULs are replaced above. These call-local markers keep trusted
         # producer HTML out of the ordinary text's entity rewriting.
         protected: list[str] = []
@@ -5835,7 +5873,8 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
 
         renderers = ({name: capture(renderer) for name, renderer in (fence_renderers or {}).items()}
                      if raw_html else fence_renderers)
-        html = markdown_to_html("\n".join(md_lines), fence_renderers=renderers).removesuffix("\n")
+        context = (heading_slugs, list(range(offset + start, offset + start + len(md_lines)))) if heading_slugs is not None else None
+        html = _markdown_to_html_run("\n".join(md_lines), renderers or {}, context).removesuffix("\n")
         if raw_html:
             html = _keep_entities(html)
             # One substitution pass never interprets marker-like producer text.
@@ -5844,7 +5883,9 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
 
     def flush() -> None:
         if any(line.strip() for line in buf):
-            out.append(render(buf))
+            rendered = render(buf, i - len(buf))
+            if scan is None:
+                out.append(rendered)
         buf.clear()
 
     fence: str | None = None
@@ -5871,9 +5912,14 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
                                 break
                     j += 1
                 if j < len(lines):
+                    opening = _MARKDOWN_ATTR_RE.sub("", opener)
+                    if scan is not None:
+                        raw(opening)
                     inner = _markdown_to_html_blocks("\n".join(lines[i + 1:j]), raw_html=raw_html, attr_list=attr_list,
-                                                     fence_renderers=fence_renderers)
-                    out.append("\n".join(part for part in (_MARKDOWN_ATTR_RE.sub("", opener), inner.removesuffix("\n"), lines[j].strip()) if part))
+                                                     fence_renderers=fence_renderers, heading_slugs=heading_slugs,
+                                                     offset=offset + i + 1, scan=scan)
+                    if scan is None:
+                        out.append("\n".join(part for part in (opening, inner.removesuffix("\n"), lines[j].strip()) if part))
                     i = j + 1
                     continue
             j = i
@@ -5884,7 +5930,7 @@ def _markdown_to_html_blocks(content: str, *, raw_html: bool, attr_list: bool,
             else:
                 while j + 1 < len(lines) and lines[j + 1].strip():
                     j += 1
-            out.append("\n".join(lines[i:j + 1]))
+            raw("\n".join(lines[i:j + 1]))
             i = j + 1
             continue
         heading = _ATX_ATTR_HEADING_RE.match(line) if attr_list and fence is None else None
