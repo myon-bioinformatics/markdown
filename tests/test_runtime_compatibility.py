@@ -22,3 +22,11 @@ class RuntimeCompatibilityTests(unittest.TestCase):
     def test_links_and_code(self):
         self.assertEqual(len(markdown.extract_links("[site](https://example.com)")), 1)
         self.assertEqual(len(markdown.extract_code_blocks("```python\nprint(1)\n```")), 1)
+
+    def test_direct_toml_serialization(self):
+        import tomllib
+        manifest = {"entry": "check.py", "files": {"check.py": "check.py"},
+                    "python_import_deletions": {"check.py": ["old_binding"]}}
+        self.assertEqual(tomllib.loads(markdown.structured_to_toml(manifest)), manifest)
+        with self.assertRaises(ValueError):
+            markdown.structured_to_toml({"unsupported": None})

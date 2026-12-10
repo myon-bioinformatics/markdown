@@ -797,6 +797,28 @@ def test_toml_quoted_keys_and_nested_values_round_trip():
     assert md.toml_to_markdown(canonical) == document
 
 
+def test_direct_structured_to_toml_has_no_markdown_or_file_roundtrip():
+    import tomllib
+    data = {"entry": "check.py",
+            "files": {"check.py": "check.py", "日本語/資料.py": "移設/資料.py"},
+            "python_import_deletions": {"check.py": ["old_binding"]},
+            "options": {"quoted.key": "line\n\t\"\\\x7f", "enabled": True,
+                        "values": [1, 1.25, False, {}], "": "空"}}
+    text = md.structured_to_toml(data)
+    assert tomllib.loads(text) == data
+    assert text == md.markdown_to_toml(md.structured_to_markdown(data))
+    assert md.structured_to_toml(tomllib.loads(text)) == text
+
+
+@pytest.mark.parametrize("bad", [
+    [], {1: "not a key"}, {"x": None}, {"x": float("inf")},
+    {"x": {"x": None}}, {"x": (1,)}, {"x": "\ud800"},
+])
+def test_direct_structured_to_toml_rejects_unrepresentable_values(bad):
+    with pytest.raises(ValueError):
+        md.structured_to_toml(bad)
+
+
 def test_toml_rejects_datetime_and_non_finite_values():
     with pytest.raises(ValueError, match="outside the reversible"):
         md.toml_to_markdown("when = 2026-09-21T12:00:00Z\n")
