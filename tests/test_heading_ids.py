@@ -41,12 +41,19 @@ def toc_targets(toc: str) -> list[str]:
     return re.findall(r"\]\(#([^)]*)\)", toc)
 
 
+# table_of_contents now follows markdown_to_html's rendering, so these golden TOC outputs changed on purpose
+# (a heading inside an HTML comment is listed now; a heading inside :::details or indented 1-3 spaces is not).
+# Their heading ids with the option are still checked against the golden source in the tests below.
+TOC_CHANGED_BY_ALIGNMENT = {"docs/antipatterns.md", "edge:html_comment", "edge:details", "edge:indented_atx"}
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_without_the_option_the_output_is_origin_mains(case):
     source = GOLDEN[case]["source"]
     assert md.markdown_to_html(source) == GOLDEN[case]["html"]
     assert md.markdown_to_html(source, heading_ids=False) == GOLDEN[case]["html"]
-    assert md.table_of_contents(source) == GOLDEN[case]["toc"]
+    if case not in TOC_CHANGED_BY_ALIGNMENT:
+        assert md.table_of_contents(source) == GOLDEN[case]["toc"]
 
 
 def test_the_golden_covers_the_corpus_and_rich_markdown():
@@ -55,19 +62,12 @@ def test_the_golden_covers_the_corpus_and_rich_markdown():
     assert len(GOLDEN) >= 30
 
 
-AGREEING = [c for c in CASES if c not in {
-    "docs/antipatterns.md", "edge:html_comment",   # a heading inside an HTML comment: rendered by markdown_to_html, not listed by table_of_contents
-    "edge:details", "edge:indented_atx",
-}]
-
-
-@pytest.mark.parametrize("case", AGREEING)
+@pytest.mark.parametrize("case", CASES)
 def test_with_the_option_heading_ids_equal_the_toc_targets_in_order(case):
     source = GOLDEN[case]["source"]
     html = md.markdown_to_html(source, heading_ids=True)
-    ids = heading_ids(html)
-    assert ids == toc_targets(md.table_of_contents(source))
-    assert all(h["id"] is not None for h in headings(html)), "every rendered heading is listed by the TOC here"
+    assert heading_ids(html) == toc_targets(md.table_of_contents(source))
+    assert all(h["id"] is not None for h in headings(html)), "every rendered heading has an id"
     assert all(h["id_count"] <= 1 for h in headings(html))
 
 
@@ -103,11 +103,6 @@ def test_setext_headings_are_not_rendered_by_either():
     assert headings(md.markdown_to_html(source, heading_ids=True)) == []
 
 
-def test_a_heading_the_toc_does_not_list_gets_no_id_and_the_others_keep_theirs():
-    source = "<!--\n## hidden\n-->\n\n## shown\n\n## shown\n"
-    html = md.markdown_to_html(source, heading_ids=True)
-    assert [h["id"] for h in headings(html)] == [None, "shown", "shown-1"]
-    assert toc_targets(md.table_of_contents(source)) == ["shown", "shown-1"]
 
 
 def test_footnote_definitions_do_not_shift_the_ids():
@@ -137,11 +132,91 @@ def test_the_shared_scan_is_what_both_use():
     assert toc_targets(md.table_of_contents(source)) == [a[3] for a in anchors]
 
 
-def test_known_divergences_between_rendered_headings_and_toc_entries():
-    """Where the two functions disagree on what is a heading, the ids that exist still follow the TOC's slugs."""
-    details = ":::details Summary\n\n## inside details\n\n:::\n\n## outside\n"
-    assert toc_targets(md.table_of_contents(details)) == ["inside-details", "outside"]
-    assert [h["id"] for h in headings(md.markdown_to_html(details, heading_ids=True))] == ["outside"]
-    indented = "  ## two spaces\n\n# a\n\n# a\n"
-    assert toc_targets(md.table_of_contents(indented)) == ["two-spaces", "a", "a-1"]
+def test_the_four_aligned_cases():
+    """HTML comments, ATX headings indented 1-3 spaces, :::details bodies, and a bare ``#``."""
+    comment = "<!--\n## hidden\n-->\n\n## shown\n\n## shown\n"
+    assert [h["id"] for h in headings(md.markdown_to_html(comment, heading_ids=True))] == ["hidden", "shown", "shown-1"]
+    assert toc_targets(md.table_of_contents(comment)) == ["hidden", "shown", "shown-1"]
+    indented = "  ## two spaces\n\n   ### three\n\n# a\n\n# a\n"
+    assert toc_targets(md.table_of_contents(indented)) == ["a", "a-1"]
     assert heading_ids(md.markdown_to_html(indented, heading_ids=True)) == ["a", "a-1"]
+    details = ":::details Summary\n\n## inside details\n\n:::\n\n## outside\n"
+    assert toc_targets(md.table_of_contents(details)) == ["outside"]
+    assert [h["id"] for h in headings(md.markdown_to_html(details, heading_ids=True))] == ["outside"]
+    bare = "#\n\n## \n\n## \n"
+    assert toc_targets(md.table_of_contents(bare)) == ["-1", "-2"]
+    assert heading_ids(md.markdown_to_html(bare, heading_ids=True)) == ["-1", "-2"]
+
+
+def test_alert_bodies_get_ids():
+    # A `>` alert heading was not listed before, so it takes the next free suffix; `:::` alert headings were listed.
+    for source, expected in (
+        ("> [!NOTE]\n> ## h\n\n## h\n", ["h-1", "h"]),
+        (":::note\n## h\n:::\n\n## h\n", ["h", "h-1"]),
+        (":::message\n## h\n:::\n\n## h\n", ["h", "h-1"]),
+    ):
+        html = md.markdown_to_html(source, heading_ids=True)
+        assert heading_ids(html) == toc_targets(md.table_of_contents(source)) == expected, source
+
+
+def test_a_heading_listed_before_the_alignment_keeps_its_suffix():
+    """Duplicate suffixes are numbered over the earlier TOC's headings first, so ids already assigned do not move."""
+    source = "<!--\n## a\n-->\n\n# a\n"
+    assert heading_ids(md.markdown_to_html(source, heading_ids=True)) == ["a-1", "a"]
+    assert toc_targets(md.table_of_contents(source)) == ["a-1", "a"]
+
+
+# --- property: over generated documents, rendered heading ids == TOC link targets, one-for-one ---
+
+FRAGMENTS = [
+    "<!--", "-->", "text <!-- c -->", "  ## a", "   ### b", " ## a", ":::details Summary", ":::",
+    "## a", "# a", "#", "## ", "### c ###", "## a <!-- x -->", "## 日本語", "## **bold**", "# a-1",
+    "> [!NOTE]", "> [!TIP]", "> ## q", "> q", ":::note", ":::message info", "```", "~~~", "```py",
+    "[^1]: n", "  ## cont", "- l", "1. l", "| a | b |", "| --- | --- |", "---", "text", "", "para",
+]
+
+
+def rendered_heading_ids_with_gaps(html: str) -> list[str | None]:
+    return [h["id"] for h in headings(html)]
+
+
+def generated_documents(count: int, seed: int = 20261210) -> list[str]:
+    import random
+    rng = random.Random(seed)
+    return ["\n".join(rng.choice(FRAGMENTS) for _ in range(rng.randint(1, 16))) for _ in range(count)]
+
+
+def test_property_rendered_heading_ids_equal_toc_targets_one_for_one():
+    documents = generated_documents(3000)
+    seen = {"comment": 0, "indented": 0, "details": 0, "bare": 0}
+    for source in documents:
+        html = md.markdown_to_html(source, heading_ids=True)
+        rendered = rendered_heading_ids_with_gaps(html)
+        toc = toc_targets(md.table_of_contents(source))
+        assert None not in rendered, repr(source)
+        assert rendered == toc, repr(source)
+        lines = source.splitlines()
+        if "<!--" in lines:
+            seen["comment"] += 1
+        if any(re.match(r"^ {1,3}#{1,6}", line) for line in lines):
+            seen["indented"] += 1
+        if any(line.startswith(":::details") for line in lines):
+            seen["details"] += 1
+        if "#" in lines:
+            seen["bare"] += 1
+    assert all(count > 0 for count in seen.values()), seen
+
+
+def test_property_heading_ids_already_assigned_do_not_change():
+    """Ids assigned by the earlier scan (``_legacy_heading_anchors`` numbered as before) stay on their headings."""
+    for source in generated_documents(1500, seed=99):
+        legacy = md._legacy_heading_anchors(source)
+        counts: dict[str, int] = {}
+        legacy_slugs = {}
+        for index, base in legacy:
+            legacy_slugs[index] = md._unique_slug(base, counts)
+        rendered = md._heading_anchors(source)
+        lines_kept = set(legacy_slugs)
+        for position, _level, _title, slug in rendered:
+            if position in lines_kept:
+                assert slug == legacy_slugs[position], repr(source)
