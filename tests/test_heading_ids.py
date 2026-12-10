@@ -111,11 +111,46 @@ def test_the_option_only_adds_id_attributes():
         assert stripped == md.markdown_to_html(source), case
 
 
-def test_heading_ids_cannot_be_combined_with_raw_html_or_attr_list():
-    for kwargs in ({"raw_html": True}, {"attr_list": True}, {"raw_html": True, "attr_list": True}):
-        with pytest.raises(ValueError, match="^heading_ids cannot be combined with raw_html or attr_list$"):
+def test_heading_ids_cannot_be_combined_with_attr_list():
+    for kwargs in ({"attr_list": True}, {"raw_html": True, "attr_list": True}):
+        with pytest.raises(ValueError, match="^heading_ids cannot be combined with attr_list$"):
             md.markdown_to_html("# a\n", heading_ids=True, **kwargs)
     assert md.markdown_to_html("# a\n", raw_html=True) == "<h1>a</h1>\n"
+
+
+def test_raw_html_heading_ids_share_the_document_scan():
+    source = ('# a\n\n<div id="a-1" markdown="1">\n\n## a\n\n'
+              '<article markdown="1">\n\n## a-1\n\n</article>\n\n</div>\n\n'
+              '<pre>\n# ignored\n</pre>\n\n<div>\n## also ignored\n</div>\n\n'
+              '> [!NOTE]\n> ## a\n\n## 日本語\n\n# !!!\n')
+    rendered = md.markdown_to_html(source, raw_html=True, heading_ids=True, reserved_ids={"a"})
+    targets = toc_targets(md.table_of_contents(source, raw_html=True, reserved_ids={"a"}))
+    assert heading_ids(rendered) == targets == ["a-2", "a-3", "a-1-1", "a-4", "日本語"]
+    assert len(targets) == len(set(targets))
+    assert '<div id="a-1">' in rendered
+    assert '<pre>\n# ignored\n</pre>' in rendered and '<div>\n## also ignored\n</div>' in rendered
+    assert '<h1>!!!</h1>' in rendered
+    assert re.sub(r'(<h[1-6]) id="[^"]*"', r"\1", rendered) == md.markdown_to_html(source, raw_html=True)
+
+
+def test_raw_html_heading_ids_count_fences_once_and_do_not_leak_context():
+    source = "# a\n\n" + md.code_block("payload", "draw") + "\n\n## a\n"
+    calls = []
+    def draw(body):
+        calls.append(body)
+        return md.markdown_to_html("# independent\n\n## nested\n", heading_ids=True)
+    rendered = md.markdown_to_html(source, raw_html=True, heading_ids=True, fence_renderers={"draw": draw})
+    assert calls == ["payload"]
+    assert heading_ids(rendered) == ["a", "independent", "nested", "a-1"]
+    assert toc_targets(md.table_of_contents(source, raw_html=True)) == ["a", "a-1"]
+
+
+def test_raw_html_rich_markdown_fixture():
+    source = (ROOT / "tests/fixtures/rich-markdown.md").read_text(encoding="utf-8")
+    rendered = md.markdown_to_html(source, raw_html=True, heading_ids=True)
+    assert heading_ids(rendered) == toc_targets(md.table_of_contents(source, raw_html=True))
+    assert len(heading_ids(rendered)) == 13
+    assert '<h3 id="分数">分数</h3>' in rendered
 
 
 def test_the_shared_scan_is_what_both_use():
