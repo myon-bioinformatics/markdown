@@ -150,7 +150,7 @@ __all__ = [
     "UNSUPPORTED",
 ]
 
-import argparse, ast, calendar as calendar_module, configparser, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
+import argparse, ast, calendar as calendar_module, configparser, contextvars, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
 from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Callable, Literal, Mapping; from urllib.parse import urljoin, urlparse
 
 
@@ -1018,20 +1018,39 @@ def slugify(text: str) -> str:
     return "".join(chars)
 
 
-def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
-    """The live top-level ATX headings of ``content`` as ``(line number, level, title, slug)``, in source order.
+# (heading slug by line position, line positions of the current alert body) while an alert body is rendered with ids.
+_HEADING_ID_CONTEXT: contextvars.ContextVar[tuple[dict, list] | None] = contextvars.ContextVar(
+    "markdown_heading_id_context", default=None)
 
-    This is the one scan behind ``table_of_contents()`` and ``markdown_to_html(heading_ids=True)``, so both give a heading
-    the same anchor. Fenced code and HTML comments are ignored; the title is read from the original line (inline comments
-    and closing hashes removed) and slugged by ``slugify``. A repeated slug gets ``-1``, ``-2`` … appended, counting from the
-    base slug and skipping a suffix that another heading already took (``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``).
-    The line number counts the lines of ``str.splitlines()``, from 0."""
+
+def _render_alert_body_with_heading_ids(
+    body_markdown: str,
+    heading_context: tuple[dict, list],
+    body_positions: list,
+) -> str:
+    """Render an alert body as ``markdown_to_html(body_markdown)`` does, giving its headings the enclosing ids.
+
+    ``_alert_aside_html`` renders ``body_markdown.strip("\n")``; a leading newline removed there is one leading empty
+    body line, so the positions are shifted by the same number of lines."""
+    body = body_markdown.strip("\n")
+    dropped = len(body_markdown) - len(body_markdown.lstrip("\n"))
+    token = _HEADING_ID_CONTEXT.set((heading_context[0], body_positions[dropped:]))
+    try:
+        return markdown_to_html(body)
+    finally:
+        _HEADING_ID_CONTEXT.reset(token)
+
+
+def _legacy_heading_anchors(content: str) -> list[tuple[int, str]]:
+    """The headings ``table_of_contents`` listed before the alignment with the renderer: ``(line number, base slug)``.
+
+    Only used to number duplicate slugs the way ``markdown_to_html(heading_ids=True)`` already did. Fenced code and HTML
+    comments are ignored; ATX headings indented by 0-3 spaces, ``:::details`` bodies and a bare ``#`` are included."""
     lines = content.splitlines()
     live_lines = _mask_html_comments(content).splitlines()
     scanned = _scan_lines(live_lines)
     heading_re = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
-    slug_counts: dict[str, int] = {}
-    found: list[tuple[int, int, str, str]] = []
+    found: list[tuple[int, str]] = []
     for index, (line, live, scan) in enumerate(zip(lines, live_lines, scanned)):
         if scan.in_fenced_code:
             continue
@@ -1040,21 +1059,143 @@ def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
         match = heading_re.match(live)
         if not match:
             continue
-        lvl = len(match.group(1))
         title = line[match.start(2):match.end(2)].strip() if match.group(2) is not None else ""
         # Remove live inline comments without interpreting literal code samples.
         comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
         for comment in reversed(comment_spans):
             title = title[:comment.start()] + title[comment.end():]
         title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
-        base_slug = slugify(title)
-        slug = base_slug
-        while slug in slug_counts:
-            slug_counts[base_slug] = slug_counts.get(base_slug, 0) + 1
-            slug = f"{base_slug}-{slug_counts[base_slug]}"
-        slug_counts[slug] = 0
-        found.append((index, lvl, title, slug))
+        found.append((index, slugify(title)))
     return found
+
+
+
+def _heading_title(text: str) -> str:
+    """The title of an ATX heading line as ``table_of_contents`` labels and slugs it: inline comments and closing hashes removed."""
+    match = _HEADING_RE.match(text)
+    title = match.group(2).strip()
+    comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
+    for comment in reversed(comment_spans):
+        title = title[:comment.start()] + title[comment.end():]
+    return re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
+
+
+def _unique_slug(base_slug: str, slug_counts: dict[str, int]) -> str:
+    """``base_slug``, or ``base_slug-1``, ``-2`` … when taken: counting from the base and skipping a suffix another heading took."""
+    slug = base_slug
+    while slug in slug_counts:
+        slug_counts[base_slug] = slug_counts.get(base_slug, 0) + 1
+        slug = f"{base_slug}-{slug_counts[base_slug]}"
+    slug_counts[slug] = 0
+    return slug
+
+
+def _skip_fence(lines: list[str], i: int) -> int:
+    """Index after the fenced code block that opens at ``lines[i]`` (the renderer's fence rule)."""
+    mark = _FENCE_RE.match(lines[i]).group(1)
+    i += 1
+    while i < len(lines) and not lines[i].startswith(mark):
+        i += 1
+    return i + 1
+
+
+def _details_span_end(lines: list[str], start: int) -> int:
+    """Index after the ``:::details`` container opened at ``start`` (only an unfenced ``:::`` closes it)."""
+    i = start + 1
+    while i < len(lines):
+        if _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
+            return i + 1
+        _active, opened, _closed = _advance_fence(None, lines[i])
+        if opened:
+            i = _skip_fence(lines, i)
+            continue
+        i += 1
+    return i
+
+
+def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int, str]]:
+    """``(position, level, title)`` of every ATX heading that ``markdown_to_html`` renders as ``<h1>``–``<h6>``, in order.
+
+    Mirrors the block loop of ``markdown_to_html``: fenced code, ``:::details`` containers and plain blockquotes render
+    no headings; alert bodies (``> [!NOTE]``, ``:::note``, ``:::message``) are rendered as Markdown again; footnote
+    definitions are dropped first. ``positions`` (parallel to ``lines``) labels each line; a nested body labels its lines
+    with the line numbers of the outermost document, so a heading is found again by that line number when it is rendered."""
+    kept_indices: list[int] = []
+    kept, _defs = _collect_footnote_definitions(lines, kept_indices)
+    kept_positions = [positions[k] for k in kept_indices]
+    found: list[tuple[int, int, str]] = []
+    i = 0
+    while i < len(kept):
+        line = kept[i]
+        if _FENCE_RE.match(line):
+            i = _skip_fence(kept, i)
+            continue
+        heading = _HEADING_RE.match(line)
+        if heading:
+            found.append((kept_positions[i], len(heading.group(1)), _heading_title(line)))
+            i += 1
+            continue
+        if _HR_RE.match(line):
+            i += 1
+            continue
+        if _blockquote_alert_info(line):
+            j = i + 1
+            body: list[str] = []
+            body_map: list = []
+            while j < len(kept):
+                unquoted = _unquote_blockquote_line(kept[j])
+                if unquoted is None:
+                    break
+                body.append(unquoted)
+                body_map.append(kept_positions[j])
+                j += 1
+            found.extend(_rendered_headings(body, body_map))
+            i = j
+            continue
+        if _qiita_note_kind(line) is not None or _zenn_message_kind(line) is not None:
+            j = i + 1
+            while j < len(kept) and not _COLON_CONTAINER_CLOSE_RE.match(kept[j]):
+                j += 1
+            found.extend(_rendered_headings(kept[i + 1:j], kept_positions[i + 1:j]))
+            # The closing ``:::`` renders nothing; continuing right after the body gives the same headings.
+            i = j
+            continue
+        if _details_open_summary(line) is not None:
+            i = _details_span_end(kept, i)
+            continue
+        if _unquote_blockquote_line(line) is not None:
+            i += 1
+            continue
+        if _is_table_start(kept, i):
+            _html, i = _consume_table(kept, i, lambda text: text)
+            continue
+        # List items and paragraphs render no heading; the next line is checked on its own.
+        i += 1
+    return found
+
+
+def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
+    """The ATX headings that ``markdown_to_html`` renders, as ``(position, level, title, slug)``, in document order.
+
+    This is the one scan behind ``table_of_contents()`` and ``markdown_to_html(heading_ids=True)``, so the table of
+    contents and the heading ids correspond one-to-one. Headings in fenced code, in ``:::details`` containers, in plain
+    blockquotes, indented by spaces, or written as a bare ``#`` are not rendered and not listed; headings inside HTML
+    comments are rendered and listed. The title has inline comments and closing hashes removed and is slugged by
+    ``slugify``. A repeated slug gets ``-1``, ``-2`` … appended (``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``).
+    The position is the line number in the outermost document (``str.splitlines()``, from 0)."""
+    lines = content.splitlines()
+    positions = list(range(len(lines)))
+    rendered = _rendered_headings(lines, positions)
+    slug_counts: dict[str, int] = {}
+    # Number first the headings that were listed before the alignment (this keeps every id that was already assigned),
+    # then, in document order, the rendered headings that were not listed then (HTML comments, alert bodies).
+    slugs: dict[int, str] = {}
+    for index, base_slug in _legacy_heading_anchors(content):
+        slugs[index] = _unique_slug(base_slug, slug_counts)
+    for position, _level, title in rendered:
+        if position not in slugs:
+            slugs[position] = _unique_slug(slugify(title), slug_counts)
+    return [(position, level, title, slugs[position]) for position, level, title in rendered]
 
 
 def table_of_contents(
@@ -1063,10 +1204,13 @@ def table_of_contents(
     min_level: int = 1,
     max_level: int = 6,
 ) -> str:
-    """Generate a Markdown bullet list from live top-level ATX headings.
+    """Generate a Markdown bullet list from the ATX headings that ``markdown_to_html`` renders.
 
-    Fenced code and HTML comments are ignored. Up to three leading spaces and
-    optional closing hashes are accepted. Duplicate slugs are allocated across
+    The headings are the ones ``markdown_to_html`` renders as ``<h1>``–``<h6>``: fenced code,
+    ``:::details`` containers, plain blockquotes, ATX headings indented by spaces, and a bare
+    ``#`` are not headings; headings inside HTML comments and in alert bodies (``> [!NOTE]``,
+    ``:::note``, ``:::message``) are. Optional closing hashes are accepted. With
+    ``markdown_to_html(heading_ids=True)`` every entry links to the id of its heading. Duplicate slugs are allocated across
     all ATX headings before level filtering, including collisions with numeric
     suffixes. Indentation is relative to the included heading hierarchy.
 
@@ -4941,6 +5085,8 @@ def _alert_aside_html(
     body_markdown: str,
     fold: str = "",
     render_inline,
+    heading_context: tuple[dict, list] | None = None,
+    body_positions: list | None = None,
 ) -> str:
     kind_slug = kind.lower()
     kind_token = html_module.escape(kind.upper(), quote=True)
@@ -4962,7 +5108,10 @@ def _alert_aside_html(
     ]
     body = body_markdown.strip("\n")
     if body.strip():
-        body_html = markdown_to_html(body).rstrip("\n")
+        if heading_context is None:
+            body_html = markdown_to_html(body).rstrip("\n")
+        else:
+            body_html = _render_alert_body_with_heading_ids(body_markdown, heading_context, body_positions).rstrip("\n")
         if body_html:
             parts.append(body_html)
     parts.append("</aside>")
@@ -4974,14 +5123,19 @@ def _consume_blockquote_alert(
     start: int,
     info: dict[str, str],
     render_inline,
+    positions: list | None = None,
+    heading_context: tuple[dict, list] | None = None,
 ) -> tuple[str, int]:
     i = start + 1
     body_lines: list[str] = []
+    body_positions: list = []
     while i < len(lines):
         unquoted = _unquote_blockquote_line(lines[i])
         if unquoted is None:
             break
         body_lines.append(unquoted)
+        if positions is not None:
+            body_positions.append(positions[i])
         i += 1
     html = _alert_aside_html(
         flavor=info["flavor"],
@@ -4990,6 +5144,8 @@ def _consume_blockquote_alert(
         body_markdown="\n".join(body_lines),
         fold=info["fold"],
         render_inline=render_inline,
+        heading_context=heading_context,
+        body_positions=body_positions,
     )
     return html, i
 
@@ -5001,12 +5157,15 @@ def _consume_colon_alert(
     flavor: str,
     kind: str,
     render_inline,
+    positions: list | None = None,
+    heading_context: tuple[dict, list] | None = None,
 ) -> tuple[str, int]:
     i = start + 1
     body_lines: list[str] = []
     while i < len(lines) and not _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
         body_lines.append(lines[i])
         i += 1
+    body_positions = positions[start + 1:i] if positions is not None else None
     if i < len(lines) and _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
         i += 1
     title = kind.upper()
@@ -5016,6 +5175,8 @@ def _consume_colon_alert(
         title=title,
         body_markdown="\n".join(body_lines),
         render_inline=render_inline,
+        heading_context=heading_context,
+        body_positions=body_positions,
     )
     return html, i
 
@@ -5199,14 +5360,17 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       those attributes to its first tag, and an ATX heading may end with
       ``{#id .class}`` or ``{: #id}`` (Python-Markdown's ``attr_list`` for
       blocks and headings). Lines that do not parse stay text.
-    - ``heading_ids=True``: every ATX heading that ``table_of_contents()`` lists gets
-      ``id="<slug>"``, the slug of its link target there (same slugging, same duplicate
-      suffixes: ``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``), so a table of contents
-      links to it. Both read the headings through one scan, ``_heading_anchors``. A
-      heading that ``markdown_to_html`` renders but ``table_of_contents`` does not list
-      (inside an HTML comment, for one) gets no id, and a heading that only
-      ``table_of_contents`` lists (indented 1-3 spaces, inside ``:::details``, an empty
-      ``#``) has no element to carry one. Setext headings are not rendered by either.
+    - ``heading_ids=True``: every ATX heading that ``markdown_to_html`` renders gets
+      ``id="<slug>"``, and ``table_of_contents()`` lists exactly those headings with the same
+      slugs in the same order (same slugging, same duplicate suffixes: ``a``, ``a``, ``a-1`` →
+      ``a``, ``a-1``, ``a-1-1``), so a table of contents links to each rendered heading. Both read
+      the headings through one scan, ``_heading_anchors``, which follows this renderer: headings in
+      fenced code, in ``:::details`` containers, in plain blockquotes, indented by spaces, or
+      written as a bare ``#`` are not headings; headings inside HTML comments and in alert bodies
+      (``> [!NOTE]``, ``:::note``, ``:::message``) are. Duplicate suffixes are numbered over the
+      headings the earlier table of contents listed first, so an id that was already assigned
+      never changes; a rendered heading that was not listed then takes the next free suffix.
+      Setext headings are not rendered by either.
       It cannot be combined with ``raw_html`` or ``attr_list`` (``ValueError``).
 
     ``fence_renderers`` optionally maps an exact fence language to a trusted
@@ -5297,11 +5461,20 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                                         fence_renderers=renderers)
     # Sanitize before all parsing paths, including fenced code: html.escape
     # leaves NUL intact, and input must not forge internal NUL placeholders.
-    heading_slugs = {index: slug for index, _level, _title, slug in _heading_anchors(content)} if heading_ids else {}
+    nested = _HEADING_ID_CONTEXT.get()
+    if nested is not None:
+        heading_slugs, line_positions = nested
+    elif heading_ids:
+        line_positions = list(range(len(content.splitlines())))
+        heading_slugs = {position: slug for position, _level, _title, slug in _heading_anchors(content)}
+    else:
+        heading_slugs, line_positions = None, None
     content = content.replace("\x00", "\ufffd")
     source_lines = content.splitlines()
     source_index: list[int] = []
     lines, footnote_defs = _collect_footnote_definitions(source_lines, source_index)
+    positions = line_positions if line_positions is None else [line_positions[k] for k in source_index]
+    heading_context = None if heading_slugs is None else (heading_slugs, positions)
     footnote_order: list[str] = []
     footnote_ref_seen: set[str] = set()
     out: list[str] = []
@@ -5475,7 +5648,7 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             close_list()
             level = len(heading.group(1))
             title = render_inline(heading.group(2).strip())
-            slug = heading_slugs.get(source_index[i])
+            slug = heading_slugs.get(positions[i]) if heading_slugs is not None else None
             anchor = f' id="{html_module.escape(slug, quote=True)}"' if slug is not None else ""
             out.append(f"<h{level}{anchor}>{title}</h{level}>")
             i += 1
@@ -5490,7 +5663,7 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         alert_info = _blockquote_alert_info(line)
         if alert_info:
             close_list()
-            html, i = _consume_blockquote_alert(lines, i, alert_info, render_inline)
+            html, i = _consume_blockquote_alert(lines, i, alert_info, render_inline, positions, heading_context)
             out.append(html)
             continue
 
@@ -5503,6 +5676,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                 flavor="qiita",
                 kind=qiita_kind,
                 render_inline=render_inline,
+                positions=positions,
+                heading_context=heading_context,
             )
             out.append(html)
             continue
@@ -5516,6 +5691,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                 flavor="zenn",
                 kind=zenn_kind,
                 render_inline=render_inline,
+                positions=positions,
+                heading_context=heading_context,
             )
             out.append(html)
             continue
