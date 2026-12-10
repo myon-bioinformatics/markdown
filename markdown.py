@@ -1020,7 +1020,7 @@ def slugify(text: str) -> str:
 
 # (heading slug by line position, line positions of the current alert body) while an alert body is rendered with ids.
 _HEADING_ID_CONTEXT: contextvars.ContextVar[tuple[dict, list] | None] = contextvars.ContextVar(
-    "markdown_heading_id_context", default=None)
+    '', default=None)
 
 
 def _render_alert_body_with_heading_ids(
