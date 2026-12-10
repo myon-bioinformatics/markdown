@@ -1182,6 +1182,9 @@ def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
     blockquotes, indented by spaces, or written as a bare ``#`` are not rendered and not listed; headings inside HTML
     comments are rendered and listed. The title has inline comments and closing hashes removed and is slugged by
     ``slugify``. A repeated slug gets ``-1``, ``-2`` … appended (``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``).
+    Known limit: the suffixes are numbered in the order of the earlier table of contents (``_legacy_heading_anchors``),
+    not in document order. A rendered heading that the earlier table of contents did not list takes the next free suffix,
+    so ``<!--\n## a\n-->\n# a`` gives ``a-1``, ``a``.
     The position is the line number in the outermost document (``str.splitlines()``, from 0)."""
     lines = content.splitlines()
     positions = list(range(len(lines)))
@@ -1211,8 +1214,12 @@ def table_of_contents(
     ``#`` are not headings; headings inside HTML comments and in alert bodies (``> [!NOTE]``,
     ``:::note``, ``:::message``) are. Optional closing hashes are accepted. With
     ``markdown_to_html(heading_ids=True)`` every entry links to the id of its heading. Duplicate slugs are allocated across
-    all ATX headings before level filtering, including collisions with numeric
-    suffixes. Indentation is relative to the included heading hierarchy.
+    all entries before level filtering, including collisions with numeric suffixes.
+    Known limit: the suffixes follow the order of the earlier table of contents, not document order.
+    Headings that the earlier table of contents listed are numbered first; a rendered heading it did
+    not list (inside an HTML comment, or in a ``> [!NOTE]`` alert body) then takes the next free
+    suffix. For example ``<!--\n## a\n-->\n# a`` gives ``#a-1`` for the heading in the comment and
+    ``#a`` for ``# a``. Indentation is relative to the included heading hierarchy.
 
     Labels are escaped plain text, so heading links cannot create nested links.
     Inline text follows ``slugify``'s lightweight subset. Setext headings,
@@ -5367,9 +5374,13 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       the headings through one scan, ``_heading_anchors``, which follows this renderer: headings in
       fenced code, in ``:::details`` containers, in plain blockquotes, indented by spaces, or
       written as a bare ``#`` are not headings; headings inside HTML comments and in alert bodies
-      (``> [!NOTE]``, ``:::note``, ``:::message``) are. Duplicate suffixes are numbered over the
-      headings the earlier table of contents listed first, so an id that was already assigned
-      never changes; a rendered heading that was not listed then takes the next free suffix.
+      (``> [!NOTE]``, ``:::note``, ``:::message``) are. Known limit of duplicate numbering: suffixes
+      are numbered in the order of the earlier table of contents, not in document order. The headings
+      that earlier table of contents listed are numbered first; a rendered heading it did not list
+      (inside an HTML comment, or in a ``> [!NOTE]`` alert body) then takes the next free suffix,
+      even when it comes earlier in the document. So a later heading can have the smaller suffix,
+      for example ``<!--\n## a\n-->\n# a`` gives ``a-1`` for the heading in the comment and ``a`` for
+      ``# a``. Ids that were already assigned before the alignment never change.
       Setext headings are not rendered by either.
       It cannot be combined with ``raw_html`` or ``attr_list`` (``ValueError``).
 
