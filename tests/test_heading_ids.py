@@ -42,19 +42,12 @@ def toc_targets(toc: str) -> list[str]:
     return re.findall(r"\]\(#([^)]*)\)", toc)
 
 
-# table_of_contents now follows markdown_to_html's rendering, so these golden TOC outputs changed on purpose
-# (a heading inside an HTML comment is listed now; a heading inside :::details or indented 1-3 spaces is not).
-# Their heading ids with the option are still checked against the golden source in the tests below.
-TOC_CHANGED_BY_ALIGNMENT = {"docs/antipatterns.md", "edge:html_comment", "edge:details", "edge:indented_atx"}
-
-
 @pytest.mark.parametrize("case", CASES)
 def test_without_the_option_the_output_is_origin_mains(case):
     source = GOLDEN[case]["source"]
     assert md.markdown_to_html(source) == GOLDEN[case]["html"]
     assert md.markdown_to_html(source, heading_ids=False) == GOLDEN[case]["html"]
-    if case not in TOC_CHANGED_BY_ALIGNMENT:
-        assert md.table_of_contents(source) == GOLDEN[case]["toc"]
+    assert md.table_of_contents(source) == GOLDEN[case]["toc"]
 
 
 def test_the_golden_covers_the_corpus_and_rich_markdown():
@@ -149,6 +142,16 @@ def test_the_four_aligned_cases():
     assert heading_ids(md.markdown_to_html(bare, heading_ids=True)) == ["-1", "-2"]
 
 
+@pytest.mark.parametrize("kind", ["note", "message"])
+def test_an_empty_colon_alert_closes_at_once_even_before_a_fence_containing_colons(kind):
+    source = f":::{kind}\n:::\n\n```text\n:::\n# not a heading\n```\n"
+    assert md.table_of_contents(source) == ""
+    assert headings(md.markdown_to_html(source, heading_ids=True)) == []
+    source = f":::{kind}\n:::\n```\n:::\n## inside\n```\n\n## after\n"
+    assert toc_targets(md.table_of_contents(source)) == ["after"]
+    assert heading_ids(md.markdown_to_html(source, heading_ids=True)) == ["after"]
+
+
 def test_alert_bodies_get_ids():
     # A `>` alert heading was not listed before, so it takes the next free suffix; `:::` alert headings were listed.
     for source, expected in (
@@ -174,6 +177,8 @@ FRAGMENTS = [
     "## a", "# a", "#", "## ", "### c ###", "## a <!-- x -->", "## 日本語", "## **bold**", "# a-1",
     "> [!NOTE]", "> [!TIP]", "> ## q", "> q", ":::note", ":::message info", "```", "~~~", "```py",
     "[^1]: n", "  ## cont", "- l", "1. l", "| a | b |", "| --- | --- |", "---", "text", "", "para",
+    # an empty :::note / :::message right before a fence that contains ::: (kills `j = i + 1` → `i + 2` in the colon-alert branch)
+    ":::note\n:::\n\n```text\n:::\n# not a heading\n```", ":::message\n:::\n```\n:::\n## not a heading\n```",
 ]
 
 
