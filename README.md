@@ -579,6 +579,20 @@ vendored for parser benchmarks only, not redistribution. See the
 
 Public source placement and automatic Python CI updates: [vendor automation](docs/vendor-automation.md).
 
+## In-memory structured data to TOML
+
+Use `structured_to_toml(mapping)` to generate TOML text directly from Python
+without a file or a Markdown round trip. It reuses the writer behind
+`markdown_to_toml()`; nested mappings are emitted as inline tables.
+The supported subset is finite JSON-compatible values except null, with string keys.
+Use `tomllib.loads()` for reading; consumers own schema validation and execution.
+
+```python
+from markdown import structured_to_toml
+
+text = structured_to_toml({"entry": "check.py", "files": {"check.py": "check.py"}})
+```
+
 ## Runtime and development Python policy
 
 The standard-library source runtime requires Python 3.12 or newer, matching the

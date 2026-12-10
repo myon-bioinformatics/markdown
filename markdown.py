@@ -113,6 +113,7 @@ __all__ = [
     "markdown_to_ini",
     "toml_to_markdown",
     "markdown_to_toml",
+    "structured_to_toml",
     "dotenv_to_markdown",
     "pixiv_to_markdown",
     "markdown_to_dotenv",
@@ -3283,15 +3284,22 @@ def markdown_to_dotenv(content: str) -> str:
     return _dotenv_dumps(markdown_to_structured(content))
 
 
+def _toml_string(value: str) -> str:
+    # TOML prohibits raw DEL and Unicode surrogate code points.
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
+        raise ValueError("TOML strings require Unicode scalar values")
+    return _structured_json_dumps(value).replace("\x7f", "\\u007f")
+
+
 def _toml_key(key: str) -> str:
     if _TOML_BARE_KEY_RE.fullmatch(key):
         return key
-    return _structured_json_dumps(key)
+    return _toml_string(key)
 
 
 def _toml_value(value: Any) -> str:
     if isinstance(value, str):
-        return _structured_json_dumps(value)
+        return _toml_string(value)
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
@@ -3314,7 +3322,13 @@ def _toml_value(value: Any) -> str:
     raise ValueError(f"Unsupported TOML value type: {type(value).__name__}")
 
 
-def _toml_dumps(value: Any) -> str:
+def structured_to_toml(value: Any) -> str:
+    """Serialize a dictionary to TOML text without Markdown or file I/O.
+
+    The same JSON-compatible, finite, non-null subset as markdown_to_toml
+    is supported. Nested dictionaries use inline tables. Mapping keys
+    must be strings. Date/time values and TOML comments are not generated.
+    """
     if not isinstance(value, dict):
         raise ValueError("TOML document root must be a mapping")
     lines = []
@@ -3351,7 +3365,7 @@ def toml_to_markdown(content: str, title: str = "TOML") -> str:
 
 def markdown_to_toml(content: str) -> str:
     """Convert canonical structured Markdown to deterministic TOML text."""
-    return _toml_dumps(markdown_to_structured(content))
+    return structured_to_toml(markdown_to_structured(content))
 
 
 def redis_snapshot_to_markdown(snapshot: Any, title: str = "Redis snapshot") -> str:
