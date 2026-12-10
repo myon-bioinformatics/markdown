@@ -1018,6 +1018,45 @@ def slugify(text: str) -> str:
     return "".join(chars)
 
 
+def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
+    """The live top-level ATX headings of ``content`` as ``(line number, level, title, slug)``, in source order.
+
+    This is the one scan behind ``table_of_contents()`` and ``markdown_to_html(heading_ids=True)``, so both give a heading
+    the same anchor. Fenced code and HTML comments are ignored; the title is read from the original line (inline comments
+    and closing hashes removed) and slugged by ``slugify``. A repeated slug gets ``-1``, ``-2`` … appended, counting from the
+    base slug and skipping a suffix that another heading already took (``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``).
+    The line number counts the lines of ``str.splitlines()``, from 0."""
+    lines = content.splitlines()
+    live_lines = _mask_html_comments(content).splitlines()
+    scanned = _scan_lines(live_lines)
+    heading_re = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
+    slug_counts: dict[str, int] = {}
+    found: list[tuple[int, int, str, str]] = []
+    for index, (line, live, scan) in enumerate(zip(lines, live_lines, scanned)):
+        if scan.in_fenced_code:
+            continue
+        # Match original inline code, not whitespace masking: greedy whitespace
+        # after the ATX marker otherwise swallows a code-only heading's title.
+        match = heading_re.match(live)
+        if not match:
+            continue
+        lvl = len(match.group(1))
+        title = line[match.start(2):match.end(2)].strip() if match.group(2) is not None else ""
+        # Remove live inline comments without interpreting literal code samples.
+        comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
+        for comment in reversed(comment_spans):
+            title = title[:comment.start()] + title[comment.end():]
+        title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
+        base_slug = slugify(title)
+        slug = base_slug
+        while slug in slug_counts:
+            slug_counts[base_slug] = slug_counts.get(base_slug, 0) + 1
+            slug = f"{base_slug}-{slug_counts[base_slug]}"
+        slug_counts[slug] = 0
+        found.append((index, lvl, title, slug))
+    return found
+
+
 def table_of_contents(
     content: str,
     *,
@@ -1047,35 +1086,10 @@ def table_of_contents(
     if min_level > max_level:
         raise ValueError("min_level cannot be greater than max_level")
 
-    lines = content.splitlines()
-    live_lines = _mask_html_comments(content).splitlines()
-    scanned = _scan_lines(live_lines)
-    heading_re = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
-    slug_counts: dict[str, int] = {}
     items: list[str] = []
     level_stack: list[int] = []
 
-    for line, live, scan in zip(lines, live_lines, scanned):
-        if scan.in_fenced_code:
-            continue
-        # Match original inline code, not whitespace masking: greedy whitespace
-        # after the ATX marker otherwise swallows a code-only heading's title.
-        match = heading_re.match(live)
-        if not match:
-            continue
-        lvl = len(match.group(1))
-        title = line[match.start(2):match.end(2)].strip() if match.group(2) is not None else ""
-        # Remove live inline comments without interpreting literal code samples.
-        comment_spans = list(re.finditer(r"<!--.*?(?:-->|$)", _mask_inline_code(title)))
-        for comment in reversed(comment_spans):
-            title = title[:comment.start()] + title[comment.end():]
-        title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", title).strip()
-        base_slug = slugify(title)
-        slug = base_slug
-        while slug in slug_counts:
-            slug_counts[base_slug] = slug_counts.get(base_slug, 0) + 1
-            slug = f"{base_slug}-{slug_counts[base_slug]}"
-        slug_counts[slug] = 0
+    for _index, lvl, title, slug in _heading_anchors(content):
         if not min_level <= lvl <= max_level:
             continue
 
@@ -4778,8 +4792,11 @@ def _footnote_slug(ident: str) -> str:
     return slug or "note"
 
 
-def _collect_footnote_definitions(lines: list[str]) -> tuple[list[str], dict[str, str]]:
+def _collect_footnote_definitions(lines: list[str], kept_indices: list[int]) -> tuple[list[str], dict[str, str]]:
     """Strip ``[^id]:`` definitions (except inside fences); first id wins.
+
+    ``kept_indices`` receives the index in ``lines`` of each kept line, so the caller can map a kept line back
+    to its source line (``markdown_to_html(heading_ids=True)`` finds a heading's anchor by its source line).
 
     Indented (2+ spaces or a tab) lines immediately after a definition are
     continuations. A blank line or a non-indented line ends the note.
@@ -4798,10 +4815,12 @@ def _collect_footnote_definitions(lines: list[str]) -> tuple[list[str], dict[str
             elif line.startswith(in_fence):
                 in_fence = None
             kept.append(line)
+            kept_indices.append(i)
             i += 1
             continue
         if in_fence:
             kept.append(line)
+            kept_indices.append(i)
             i += 1
             continue
         match = _FOOTNOTE_DEF_RE.match(line)
@@ -4824,6 +4843,7 @@ def _collect_footnote_definitions(lines: list[str]) -> tuple[list[str], dict[str
                 defs[ident] = " ".join(p for p in parts if p).strip()
             continue
         kept.append(line)
+        kept_indices.append(i)
         i += 1
     return kept, defs
 
@@ -5157,10 +5177,11 @@ def _consume_blockquote(
 
 
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
-                     fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
+                     fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
+                     heading_ids: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
-    Opt-in modes for trusted input (both off by default; the default output is
+    Opt-in modes (all off by default; the default output is
     unchanged and escapes every ``<``):
 
     - ``raw_html=True``: block-level HTML passes through as written (CommonMark
@@ -5178,6 +5199,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       those attributes to its first tag, and an ATX heading may end with
       ``{#id .class}`` or ``{: #id}`` (Python-Markdown's ``attr_list`` for
       blocks and headings). Lines that do not parse stay text.
+    - ``heading_ids=True``: every ATX heading that ``table_of_contents()`` lists gets
+      ``id="<slug>"``, the slug of its link target there (same slugging, same duplicate
+      suffixes: ``a``, ``a``, ``a-1`` → ``a``, ``a-1``, ``a-1-1``), so a table of contents
+      links to it. Both read the headings through one scan, ``_heading_anchors``. A
+      heading that ``markdown_to_html`` renders but ``table_of_contents`` does not list
+      (inside an HTML comment, for one) gets no id, and a heading that only
+      ``table_of_contents`` lists (indented 1-3 spaces, inside ``:::details``, an empty
+      ``#``) has no element to carry one. Setext headings are not rendered by either.
+      It cannot be combined with ``raw_html`` or ``attr_list`` (``ValueError``).
 
     ``fence_renderers`` optionally maps an exact fence language to a trusted
     caller-provided HTML renderer, for example ascii_artist's flow_fence_html.
@@ -5260,14 +5290,18 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
+    if heading_ids and (raw_html or attr_list):
+        raise ValueError("heading_ids cannot be combined with raw_html or attr_list")
     if raw_html or attr_list:
         return _markdown_to_html_blocks(content, raw_html=raw_html, attr_list=attr_list,
                                         fence_renderers=renderers)
     # Sanitize before all parsing paths, including fenced code: html.escape
     # leaves NUL intact, and input must not forge internal NUL placeholders.
+    heading_slugs = {index: slug for index, _level, _title, slug in _heading_anchors(content)} if heading_ids else {}
     content = content.replace("\x00", "\ufffd")
     source_lines = content.splitlines()
-    lines, footnote_defs = _collect_footnote_definitions(source_lines)
+    source_index: list[int] = []
+    lines, footnote_defs = _collect_footnote_definitions(source_lines, source_index)
     footnote_order: list[str] = []
     footnote_ref_seen: set[str] = set()
     out: list[str] = []
@@ -5441,7 +5475,9 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             close_list()
             level = len(heading.group(1))
             title = render_inline(heading.group(2).strip())
-            out.append(f"<h{level}>{title}</h{level}>")
+            slug = heading_slugs.get(source_index[i])
+            anchor = f' id="{html_module.escape(slug, quote=True)}"' if slug is not None else ""
+            out.append(f"<h{level}{anchor}>{title}</h{level}>")
             i += 1
             continue
 
