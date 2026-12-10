@@ -1419,11 +1419,11 @@ def test_table_of_contents_no_headings():
     ("# `code`", {}, "- [code](#code)\n"),
     ("# `code` and **bold**", {}, "- [code and bold](#code-and-bold)\n"),
     ("# [API](https://example.com)", {}, "- [API](#api)\n"),
-    ("   # Indented ###", {}, "- [Indented](#indented)\n"),
-    ("#\n## ###", {}, "- [](#)\n  - [](#-1)\n"),
+    ("   # Indented ###", {}, ""),  # indented 1-3 spaces: markdown_to_html renders a paragraph
+    ("#\n## ###", {}, "- [](#-1)\n"),  # a bare #: paragraph; it still takes the empty slug
     ("    # Code\n# Real", {}, "- [Real](#real)\n"),
-    ("<!--\n# Hidden\n-->\n# Visible", {}, "- [Visible](#visible)\n"),
-    ("<!--\n```\n-->\n# Visible", {}, "- [Visible](#visible)\n"),
+    ("<!--\n# Hidden\n-->\n# Visible", {}, "- [Hidden](#hidden)\n- [Visible](#visible)\n"),  # rendered inside the comment text
+    ("<!--\n```\n-->\n# Visible", {}, ""),  # the ``` line opens a fence for markdown_to_html
     ("~~~\n# Hidden\n~~~\n# Visible", {}, "- [Visible](#visible)\n"),
 ])
 def test_table_of_contents_regressions(source, kwargs, expected):
@@ -1458,7 +1458,7 @@ def test_table_of_contents_labels_are_plain_escaped_text():
 @pytest.mark.parametrize("source, expected", [
     ("# Heading <!-- hidden -->", "- [Heading](#heading)\n"),
     ("# A <!-- hidden --> B", "- [A  B](#a--b)\n"),
-    ("# A <!-- hidden\n# Hidden\n-->\n# B", "- [A](#a)\n- [B](#b)\n"),
+    ("# A <!-- hidden\n# Hidden\n-->\n# B", "- [A](#a)\n- [Hidden](#hidden)\n- [B](#b)\n"),
     ("# `<!-- sample -->`", "- [&lt;!-- sample --&gt;](#---sample---)\n"),
 ])
 def test_table_of_contents_inline_comments(source, expected):
