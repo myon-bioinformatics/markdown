@@ -1020,7 +1020,7 @@ def slugify(text: str) -> str:
 
 # (heading slug by line position, line positions of the current alert body) while an alert body is rendered with ids.
 _HEADING_ID_CONTEXT: contextvars.ContextVar[tuple[dict, list] | None] = contextvars.ContextVar(
-    '', default=None)
+    "markdown_heading_id_context", default=None)
 
 
 def _render_alert_body_with_heading_ids(
@@ -1113,17 +1113,17 @@ def _details_span_end(lines: list[str], start: int) -> int:
     return i
 
 
-def _rendered_headings(lines: list[str], positions: list) -> list[tuple[object, int, str]]:
+def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int, str]]:
     """``(position, level, title)`` of every ATX heading that ``markdown_to_html`` renders as ``<h1>``–``<h6>``, in order.
 
     Mirrors the block loop of ``markdown_to_html``: fenced code, ``:::details`` containers and plain blockquotes render
     no headings; alert bodies (``> [!NOTE]``, ``:::note``, ``:::message``) are rendered as Markdown again; footnote
     definitions are dropped first. ``positions`` (parallel to ``lines``) labels each line; a nested body labels its lines
-    with the same objects as the enclosing document, so a heading is found again by identity when it is rendered."""
+    with the line numbers of the outermost document, so a heading is found again by that line number when it is rendered."""
     kept_indices: list[int] = []
     kept, _defs = _collect_footnote_definitions(lines, kept_indices)
     kept_positions = [positions[k] for k in kept_indices]
-    found: list[tuple[object, int, str]] = []
+    found: list[tuple[int, int, str]] = []
     i = 0
     while i < len(kept):
         line = kept[i]
@@ -1163,7 +1163,7 @@ def _rendered_headings(lines: list[str], positions: list) -> list[tuple[object, 
         if _details_open_summary(line) is not None:
             i = _details_span_end(kept, i)
             continue
-        if _unquote_blockquote_line(line) is not None and not _blockquote_alert_info(line):
+        if _unquote_blockquote_line(line) is not None:
             i += 1
             continue
         if _is_table_start(kept, i):
@@ -1174,7 +1174,7 @@ def _rendered_headings(lines: list[str], positions: list) -> list[tuple[object, 
     return found
 
 
-def _heading_anchors(content: str) -> list[tuple[object, int, str, str]]:
+def _heading_anchors(content: str) -> list[tuple[int, int, str, str]]:
     """The ATX headings that ``markdown_to_html`` renders, as ``(position, level, title, slug)``, in document order.
 
     This is the one scan behind ``table_of_contents()`` and ``markdown_to_html(heading_ids=True)``, so the table of
