@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 from html.parser import HTMLParser
 from pathlib import Path
@@ -176,12 +177,7 @@ FRAGMENTS = [
 ]
 
 
-def rendered_heading_ids_with_gaps(html: str) -> list[str | None]:
-    return [h["id"] for h in headings(html)]
-
-
 def generated_documents(count: int, seed: int = 20261210) -> list[str]:
-    import random
     rng = random.Random(seed)
     return ["\n".join(rng.choice(FRAGMENTS) for _ in range(rng.randint(1, 16))) for _ in range(count)]
 
@@ -191,7 +187,7 @@ def test_property_rendered_heading_ids_equal_toc_targets_one_for_one():
     seen = {"comment": 0, "indented": 0, "details": 0, "bare": 0}
     for source in documents:
         html = md.markdown_to_html(source, heading_ids=True)
-        rendered = rendered_heading_ids_with_gaps(html)
+        rendered = [h["id"] for h in headings(html)]
         toc = toc_targets(md.table_of_contents(source))
         assert None not in rendered, repr(source)
         assert rendered == toc, repr(source)
