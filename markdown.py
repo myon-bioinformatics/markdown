@@ -1157,32 +1157,19 @@ def _rendered_headings(lines: list[str], positions: list) -> list[tuple[object, 
             while j < len(kept) and not _COLON_CONTAINER_CLOSE_RE.match(kept[j]):
                 j += 1
             found.extend(_rendered_headings(kept[i + 1:j], kept_positions[i + 1:j]))
-            if j < len(kept):
-                j += 1
+            # The closing ``:::`` renders nothing; continuing right after the body gives the same headings.
             i = j
             continue
         if _details_open_summary(line) is not None:
             i = _details_span_end(kept, i)
             continue
-        if _unquote_blockquote_line(line) is not None:
-            j = i
-            while j < len(kept):
-                if _unquote_blockquote_line(kept[j]) is None:
-                    break
-                if j > i and _blockquote_alert_info(kept[j]):
-                    break
-                j += 1
-            i = j
+        if _unquote_blockquote_line(line) is not None and not _blockquote_alert_info(line):
+            i += 1
             continue
         if _is_table_start(kept, i):
             _html, i = _consume_table(kept, i, lambda text: text)
             continue
-        if re.match(r"^(\s*)[-*+]\s+(.*)$", line) or re.match(r"^(\s*)\d+\.\s+(.*)$", line):
-            j = i
-            while j < len(kept) and (re.match(r"^(\s*)[-*+]\s+(.*)$", kept[j]) or re.match(r"^(\s*)\d+\.\s+(.*)$", kept[j])):
-                j += 1
-            i = j
-            continue
+        # List items and paragraphs render no heading; the next line is checked on its own.
         i += 1
     return found
 
