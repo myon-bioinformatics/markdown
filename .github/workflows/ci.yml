@@ -108,7 +108,7 @@ jobs:
         run: python -S vendor/gh_identity.py capabilities
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version: '26.15.0'
       - name: Install JS mirror readers (no browser)
         run: npm ci --prefix tests/mirror --no-audit --no-fund
       - name: Fetch xprobe JUnit importer from main
@@ -303,5 +303,5 @@ jobs:
     permissions:
       contents: write
     with:
-      node-version: "26"
+      node-version: "26.15.0"
       check: python -S scripts/ci_checks.py follow-main-check
