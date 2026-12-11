@@ -65,10 +65,10 @@ def test_with_the_option_heading_ids_equal_the_toc_targets_in_order(case):
     assert all(h["id_count"] <= 1 for h in headings(html))
 
 
-def test_rich_markdown_gets_its_thirteen_ids():
+def test_rich_markdown_gets_its_sixteen_ids():
     source = (ROOT / "tests/fixtures/rich-markdown.md").read_text(encoding="utf-8")
     ids = heading_ids(md.markdown_to_html(source, heading_ids=True))
-    assert len(ids) == 13
+    assert len(ids) == 16
     assert ids[0] == "-リッチmarkdown"
     assert "tex-で書く" in ids
 
@@ -149,7 +149,7 @@ def test_raw_html_rich_markdown_fixture():
     source = (ROOT / "tests/fixtures/rich-markdown.md").read_text(encoding="utf-8")
     rendered = md.markdown_to_html(source, raw_html=True, heading_ids=True)
     assert heading_ids(rendered) == toc_targets(md.table_of_contents(source, raw_html=True))
-    assert len(heading_ids(rendered)) == 13
+    assert len(heading_ids(rendered)) == 16
     assert '<h3 id="分数">分数</h3>' in rendered
 
 
