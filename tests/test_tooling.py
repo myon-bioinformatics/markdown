@@ -667,7 +667,8 @@ def test_runtime_floor_runs_on_the_default_runner_without_skipping_behavior():
     assert job['with']['python-versions'] == '["3.15"]'
     assert 'extra-runners' not in job['with']
     assert job['with']['commands'] == 'python -S -m unittest discover -s tests -p test_runtime_compatibility.py -v'
-    assert 'if' not in job and 'continue-on-error' not in job
+    # 📜 runs on every event but the hourly AGENTS.md check
+    assert job.get('if') == "github.event.schedule != '27 0-20,22-23 * * *'" and 'continue-on-error' not in job
     assert ci['jobs']['changes']['if'] == "github.event_name != 'schedule'"
     assert ci['jobs']['follow-main']['if'] == "github.event_name == 'schedule'"
     handoff = ci['jobs']['runtime-log-handoff']
