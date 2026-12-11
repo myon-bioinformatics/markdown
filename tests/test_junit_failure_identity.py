@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import xprobe
+from xml_structure import parse_xml_element
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,9 +57,10 @@ def test_skip(): pass
         if (tmp_path / "junit.xml").exists():
             shutil.copyfile(tmp_path / "junit.xml", directory / "junit.xml")
     if junit:
-        xml = (tmp_path / "junit.xml").read_text(encoding="utf-8")
+        raw = (tmp_path / "junit.xml").read_bytes()
+        xml = raw.decode("utf-8")  # Only the original redaction-sentinel assertions need text.
         report = xprobe.cases_from_junit(
-            xml, repository="myon-bioinformatics/markdown",
+            parse_xml_element(raw), repository="myon-bioinformatics/markdown",
             commit_sha=None, report_id="controlled-child")
         compact = xprobe.corpus_to_json(report["cases"], jsonl=True)
         if directory is not None:
@@ -76,3 +78,55 @@ def test_skip(): pass
         assert "Traceback" not in compact
     assert result.returncode == 1
     assert "2 failed, 1 passed, 1 skipped, 1 error" in result.stdout
+
+
+@pytest.mark.parametrize("raw", [b"<testsuite>", b"<!DOCTYPE testsuite><testsuite/>"])
+def test_junit_rejects_invalid_xml(raw):
+    with pytest.raises(ValueError):
+        parse_xml_element(raw)
+
+
+def test_junit_rejects_legacy_string_input():
+    with pytest.raises(TypeError, match="ElementTree root"):
+        xprobe.cases_from_junit("<testsuite/>")
+
+
+@pytest.mark.parametrize("wrong", ["blob", "sha256"])
+def test_provider_verification_is_all_before_publication(tmp_path, monkeypatch, wrong):
+    import hashlib
+    from scripts import ci_checks
+
+    payloads = {"xprobe.py": b"first provider", "ironlib/xml_structure.py": b"second provider"}
+    providers = []
+    for path, data in payloads.items():
+        providers.append(("owner/repo", "a" * 40, path,
+                          ci_checks._ghi.git_blob_sha(data), hashlib.sha256(data).hexdigest()))
+    row = list(providers[-1])
+    row[3 if wrong == "blob" else 4] = "0" * len(row[3 if wrong == "blob" else 4])
+    providers[-1] = tuple(row)
+    monkeypatch.setattr(ci_checks, "JUNIT_PROVIDERS", tuple(providers))
+    monkeypatch.setattr(ci_checks._ghi, "public_github_raw_bytes",
+                        lambda repository, path, commit: payloads[path])
+    with pytest.raises(ValueError, match="provider identity mismatch"):
+        ci_checks.cmd_fetch_junit_providers(tmp_path)
+    assert not (tmp_path / "build/shared").exists()
+
+
+def test_provider_staging_uses_declared_paths_only(tmp_path, monkeypatch):
+    import hashlib
+    from scripts import ci_checks
+
+    payloads = {"xprobe.py": b"first provider", "ironlib/xml_structure.py": b"second provider"}
+    providers = tuple(("owner/repo", "a" * 40, path,
+                       ci_checks._ghi.git_blob_sha(data), hashlib.sha256(data).hexdigest())
+                      for path, data in payloads.items())
+    monkeypatch.setattr(ci_checks, "JUNIT_PROVIDERS", providers)
+    monkeypatch.setattr(ci_checks._ghi, "public_github_raw_bytes",
+                        lambda repository, path, commit: payloads[path])
+    monkeypatch.chdir(tmp_path)
+    for root in (tmp_path / "baseline", tmp_path / "relocated tree"):
+        assert ci_checks.cmd_fetch_junit_providers(root) == 0
+        shared = root / "build/shared"
+        assert {p.name: p.read_bytes() for p in shared.iterdir()} == {
+            Path(path).name: data for path, data in payloads.items()
+        }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import hashlib
 import os
 import shutil
 import sys
@@ -26,10 +27,27 @@ def _write_atomic(dest: Path, data: bytes) -> None:
     tmp.replace(dest)
 
 
-def cmd_fetch_xprobe(root: Path, ref: str) -> int:
-    """Download xprobe.py from main (or specified ref) atomically into build/shared/xprobe.py."""
-    data = _ghi.public_github_raw_bytes("myon-bioinformatics/xprobe", "xprobe.py", ref)
-    _write_atomic(root / "build/shared/xprobe.py", data)
+# Integration-tested provider revisions, identical to ascii_artist #186.
+JUNIT_PROVIDERS = (
+    ("myon-bioinformatics/xprobe", "48d62fcb7c70ecd65c1969a68b47ed1e9b5895ee",
+     "xprobe.py", "2fba6ad7c52d1eb212656c8c853fb82da62fdb43",
+     "efd9b1a9011b4d88605b6b18709dbad7f6934ac1b0d737c6150f19db333ce786"),
+    ("myon-bioinformatics/Ironmate", "4ca3375af160158f8636cf2e28db3c97555f6fdd",
+     "ironlib/xml_structure.py", "f17b1941925ec7d6e5643da3c60a3489486059ca",
+     "a884d54b700861f7eaa3a31f9cc3e60c67e31d282635940a125cd0e28309a6d5"),
+)
+
+
+def cmd_fetch_junit_providers(root: Path) -> int:
+    """Verify both immutable test providers before publishing either file."""
+    verified = {}
+    for repository, commit, source, blob, digest in JUNIT_PROVIDERS:
+        data = _ghi.public_github_raw_bytes(repository, source, commit)
+        if _ghi.git_blob_sha(data) != blob or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"provider identity mismatch: {repository}@{commit}:{source}")
+        verified[Path(source).name] = data
+    for name, data in verified.items():
+        _write_atomic(root / "build/shared" / name, data)
     return 0
 
 
@@ -51,9 +69,9 @@ def cmd_frontend_env() -> int:
     return 0
 
 
-def cmd_follow_main_check(root: Path, ref: str) -> int:
-    """Fetch xprobe.py and run locked pytest suite with PYTHONPATH=build/shared."""
-    cmd_fetch_xprobe(root, ref)
+def cmd_follow_main_check(root: Path) -> int:
+    """Stage fixed JUnit providers and run locked pytest for the current checkout."""
+    cmd_fetch_junit_providers(root)
     env = os.environ.copy()
     env["PYTHONPATH"] = str(root / "build/shared")
     res = _cli_args.run_command(
@@ -68,23 +86,21 @@ def cmd_follow_main_check(root: Path, ref: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    fx = sub.add_parser("fetch-xprobe", help="Fetch xprobe.py into build/shared/xprobe.py.")
-    fx.add_argument("--ref", default=os.environ.get("XPROBE_COMMIT", "main"), help="Git ref in xprobe.")
+    sub.add_parser("fetch-junit-providers", help="Stage verified fixed JUnit test providers.")
     fa = sub.add_parser("fetch-ascii-artist", help="Fetch and blob-verify ascii_artist.py.")
     fa.add_argument("--commit", default=os.environ.get("ASCII_ARTIST_COMMIT", ""), help="Source commit SHA.")
     fa.add_argument("--blob", default=os.environ.get("ASCII_ARTIST_BLOB", ""), help="Expected Git blob SHA-1.")
     sub.add_parser("frontend-env", help="Verify gradio, streamlit, and curl are available.")
-    fm = sub.add_parser("follow-main-check", help="Fetch xprobe.py and run locked pytest.")
-    fm.add_argument("--ref", default="main", help="Git ref in xprobe.")
+    sub.add_parser("follow-main-check", help="Stage fixed JUnit providers and run locked pytest.")
     args = parser.parse_args(argv)
-    if args.command == "fetch-xprobe":
-        return cmd_fetch_xprobe(ROOT, args.ref)
+    if args.command == "fetch-junit-providers":
+        return cmd_fetch_junit_providers(ROOT)
     if args.command == "fetch-ascii-artist":
         return cmd_fetch_ascii_artist(ROOT, args.commit, args.blob)
     if args.command == "frontend-env":
         return cmd_frontend_env()
     if args.command == "follow-main-check":
-        return cmd_follow_main_check(ROOT, args.ref)
+        return cmd_follow_main_check(ROOT)
     raise SystemExit(2)
 
 
