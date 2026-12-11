@@ -46,6 +46,351 @@
 }
 ```
 
+## 区間ごとの変化を比べる
+
+同じ座標配置で系譜の関係を比較する模式図です。緑の破線は区間2で異なる関係を示します。注釈は表示専用であり、節点や辺を追加しません。
+
+```dragowing-figure
+{
+  "kind": "graph",
+  "args": {
+    "nodes": [
+      "s1r",
+      "s1m",
+      "s1a",
+      "s1b",
+      "s1c",
+      "s2r",
+      "s2m",
+      "s2a",
+      "s2b",
+      "s2c",
+      "s3r",
+      "s3m",
+      "s3a",
+      "s3b",
+      "s3c"
+    ],
+    "edges": [
+      [
+        "s1r",
+        "s1m"
+      ],
+      [
+        "s1m",
+        "s1a"
+      ],
+      [
+        "s1m",
+        "s1b"
+      ],
+      [
+        "s1r",
+        "s1c"
+      ],
+      [
+        "s2r",
+        "s2m"
+      ],
+      [
+        "s2m",
+        "s2a"
+      ],
+      [
+        "s2m",
+        "s2c"
+      ],
+      [
+        "s2r",
+        "s2b"
+      ],
+      [
+        "s3r",
+        "s3m"
+      ],
+      [
+        "s3m",
+        "s3a"
+      ],
+      [
+        "s3m",
+        "s3b"
+      ],
+      [
+        "s3r",
+        "s3c"
+      ]
+    ],
+    "positions": {
+      "s1r": [
+        0,
+        3
+      ],
+      "s1m": [
+        -0.6,
+        1.5
+      ],
+      "s1a": [
+        -1.2,
+        0
+      ],
+      "s1b": [
+        0,
+        0
+      ],
+      "s1c": [
+        1.2,
+        0
+      ],
+      "s2r": [
+        5,
+        3
+      ],
+      "s2m": [
+        4.4,
+        1.5
+      ],
+      "s2a": [
+        3.8,
+        0
+      ],
+      "s2b": [
+        5,
+        0
+      ],
+      "s2c": [
+        6.2,
+        0
+      ],
+      "s3r": [
+        10,
+        3
+      ],
+      "s3m": [
+        9.4,
+        1.5
+      ],
+      "s3a": [
+        8.8,
+        0
+      ],
+      "s3b": [
+        10,
+        0
+      ],
+      "s3c": [
+        11.2,
+        0
+      ]
+    },
+    "labels": "none",
+    "edge_colors": [
+      "#64748b",
+      "#64748b",
+      "#64748b",
+      "#64748b",
+      "#64748b",
+      "#64748b",
+      "#15803d",
+      "#64748b",
+      "#64748b",
+      "#64748b",
+      "#64748b",
+      "#64748b"
+    ],
+    "edge_dashes": [
+      "solid",
+      "solid",
+      "solid",
+      "solid",
+      "solid",
+      "solid",
+      "dash",
+      "solid",
+      "solid",
+      "solid",
+      "solid",
+      "solid"
+    ],
+    "annotations": [
+      {
+        "x": 0.16,
+        "y": 0.98,
+        "text": "区間1"
+      },
+      {
+        "x": 0.5,
+        "y": 0.98,
+        "text": "区間2"
+      },
+      {
+        "x": 0.84,
+        "y": 0.98,
+        "text": "区間3"
+      }
+    ],
+    "title": "区間ごとの構造（模式）"
+  }
+}
+```
+
+## 状態列を比較する
+
+以下はキャッシュの説明用入力であり、実測結果ではありません。行列の値と表示ラベルを分けて扱います。
+
+```ascii-figure
+{
+  "schema": "ascii-artist-figure/1",
+  "kind": "panel",
+  "data": {
+    "title": "正常な再生成と連続MISS",
+    "columns": 1,
+    "figures": [
+      {
+        "schema": "ascii-artist-figure/1",
+        "kind": "grid",
+        "data": {
+          "title": "正常な再生成",
+          "matrix": [
+            [
+              0,
+              1,
+              0,
+              1,
+              0,
+              1
+            ]
+          ],
+          "items": [
+            {
+              "value": 0,
+              "char": "M",
+              "label": "MISS",
+              "color": "#697589"
+            },
+            {
+              "value": 1,
+              "char": "H",
+              "label": "HIT",
+              "color": "#32834a"
+            }
+          ],
+          "cell_style": "blocks",
+          "show_labels": true,
+          "caption": "異常候補なし"
+        }
+      },
+      {
+        "schema": "ascii-artist-figure/1",
+        "kind": "grid",
+        "data": {
+          "title": "連続したMISS",
+          "matrix": [
+            [
+              1,
+              0,
+              0,
+              0,
+              1,
+              1
+            ]
+          ],
+          "items": [
+            {
+              "value": 0,
+              "char": "M",
+              "label": "MISS",
+              "color": "#697589"
+            },
+            {
+              "value": 1,
+              "char": "H",
+              "label": "HIT",
+              "color": "#32834a"
+            }
+          ],
+          "cell_style": "blocks",
+          "show_labels": true,
+          "caption": "調査候補あり"
+        }
+      }
+    ],
+    "caption": "連続MISSは調査候補であり、リークの確定診断ではない。"
+  }
+}
+```
+
+## 分岐と合流を図にする
+
+同一の到達集合に至る方式の模式図です。狭い画面では名前付きの接続を読み取れます。
+
+```ascii-figure
+{
+  "schema": "ascii-artist-figure/1",
+  "kind": "diagram",
+  "data": {
+    "title": "キャッシュ検査の流れ（模式）",
+    "layout": "cards",
+    "connections": "lines",
+    "appearance": "tinted",
+    "nodes": [
+      {
+        "id": "q",
+        "label": "検査方式"
+      },
+      {
+        "id": "hit",
+        "label": "結果を復元",
+        "tone": "success"
+      },
+      {
+        "id": "miss",
+        "label": "直接探索",
+        "tone": "info"
+      },
+      {
+        "id": "out",
+        "label": "厳密到達集合"
+      }
+    ],
+    "rows": [
+      [
+        "q"
+      ],
+      [
+        "hit",
+        "miss"
+      ],
+      [
+        "out"
+      ]
+    ],
+    "edges": [
+      {
+        "source": "q",
+        "target": "hit",
+        "label": "保存済み",
+        "tone": "success"
+      },
+      {
+        "source": "q",
+        "target": "miss",
+        "label": "未保存",
+        "style": "dashed"
+      },
+      {
+        "source": "hit",
+        "target": "out"
+      },
+      {
+        "source": "miss",
+        "target": "out"
+      }
+    ]
+  }
+}
+```
+
 ## 表で比べ、カードで補足する
 
 | 観点 | 原稿に書くもの | 表示されるもの |
