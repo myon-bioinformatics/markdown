@@ -85,6 +85,25 @@ def test_the_option_reaches_alert_bodies_and_raw_html_runs():
     assert dl(SOURCE, attr_list=True) == DL
 
 
+@pytest.mark.parametrize("opener", ["# h", "---", "> q", "- x", "1. x", "```\nx\n```", "| a | b |\n| - | - |", ":::note\nx\n:::"])
+@pytest.mark.parametrize("gap", ["", "\n"])
+def test_a_following_block_line_is_never_a_term_even_after_a_dl(opener, gap):
+    shown = dl("a\n: b\n" + gap + opener + "\n: def\n")
+    assert shown == "<dl>\n<dt>a</dt>\n<dd>b</dd>\n</dl>\n" + md.markdown_to_html(opener + "\n: def\n")
+
+
+def test_a_list_before_a_dl_is_closed():
+    assert dl("- x\n\nterm\n: d\n") == "<ul>\n<li>x</li>\n</ul>\n<dl>\n<dt>term</dt>\n<dd>d</dd>\n</dl>\n"
+    assert dl("1. x\nterm\n: d\n") == "<ol>\n<li>x</li>\n</ol>\n<dl>\n<dt>term</dt>\n<dd>d</dd>\n</dl>\n"
+
+
+def test_the_other_options_still_apply_with_definition_lists():
+    group = "<dl>\n<dt>a</dt>\n<dd>b</dd>\n</dl>\n"
+    assert dl("# h {#myid}\n\na\n: b\n", attr_list=True) == '<h1 id="myid">h</h1>\n' + group
+    assert dl("# h\n\na\n: b\n", heading_ids=True, reserved_ids=["h"]) == '<h1 id="h-1">h</h1>\n' + group
+    assert dl("```x\ny\n```\n\na\n: b\n", fence_renderers={"x": lambda code: "<i>R</i>"}) == "<i>R</i>\n" + group
+
+
 def test_the_option_does_not_leak_into_later_calls():
     assert dl(SOURCE) == DL
     assert md.markdown_to_html(SOURCE) != DL

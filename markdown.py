@@ -5510,7 +5510,7 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
-    if definition_lists and not _DEFINITION_LISTS.get():
+    if definition_lists:
         # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
         token = _DEFINITION_LISTS.set(True)
         try:
@@ -5819,7 +5819,6 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             continue
 
         if _DEFINITION_LISTS.get() and term_at(i):
-            close_list()
             html, i = consume_definition_list(i)
             out.append(html)
             continue
