@@ -175,26 +175,26 @@ class ToonFenceRendererTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock, ANY
 
-        decoder = Mock(return_value={"renderer": "math", "value": {"frac": ["x", 2]}})
+        decoder = Mock(return_value={"math": {"frac": ["x", 2]}})
         value = Mock(return_value="<figure>math</figure>")
         text = Mock(return_value="<figure>blocks</figure>")
         callback = md.toon_fence_renderer(
             SimpleNamespace(loads=decoder), value_renderers={"math": value},
             text_renderers={"blocks": text},
         )
-        source = "renderer: math\nvalue:\n  frac[2]: x,2"
+        source = "math:\n  frac[2]: x,2"
         self.assertEqual(md.markdown_to_html(fence("toon", source),
                          fence_renderers={"toon": callback}), "<figure>math</figure>\n")
         decoder.assert_called_once_with(source, strict=True, object_hook=ANY)
         value.assert_called_once_with({"frac": ["x", 2]})
         text.assert_not_called()
-        decoder.return_value = {"renderer": "blocks", "value": [{"text": "日本語"}]}
+        decoder.return_value = {"blocks": [{"text": "日本語"}]}
         self.assertEqual(callback("blocks"), "<figure>blocks</figure>")
         self.assertEqual(json.loads(text.call_args.args[0]), [{"text": "日本語"}])
-        for envelope in (None, [], {}, {"renderer": "raw", "value": 1},
-                         {"renderer": [], "value": 1},
-                         {"renderer": "math", "value": 1, "extra": 2}):
-            decoder.return_value = envelope
+        for document in (None, [], {}, {"raw": 1}, {1: "math"},
+                         {"math": 1, "blocks": 2},
+                         {"renderer": "math", "value": {"frac": ["x", 2]}}):
+            decoder.return_value = document
             with self.assertRaises(ValueError):
                 callback("invalid")
         self.assertEqual(value.call_count, 1)
@@ -208,7 +208,7 @@ class ToonFenceRendererTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import Mock
 
-        decoder = Mock(return_value={"renderer": "blocks", "value": "ok"})
+        decoder = Mock(return_value={"blocks": "ok"})
         consumer = Mock(return_value="ok")
         callback = md.toon_fence_renderer(SimpleNamespace(loads=decoder),
                                           text_renderers={"blocks": consumer})
@@ -220,12 +220,11 @@ class ToonFenceRendererTests(unittest.TestCase):
 
         def loads(body, *, strict, object_hook):
             self.assertTrue(strict)
-            for _ in range(4094):
+            for _ in range(4095):
                 object_hook({"x": 1})
-            object_hook({})
             if body == "overflow":
                 object_hook({})
-            return object_hook({"renderer": "blocks", "value": "ok"})
+            return object_hook({"blocks": "ok"})
 
         decoder.side_effect = loads
         self.assertEqual(callback("at-limit"), "ok")
@@ -233,11 +232,11 @@ class ToonFenceRendererTests(unittest.TestCase):
             callback("overflow")
         self.assertEqual(callback("at-limit"), "ok")
         decoder.side_effect = None
-        decoder.return_value = {"renderer": "blocks", "value": "a" * (256 * 1024 - 2)}
+        decoder.return_value = {"blocks": "a" * (256 * 1024 - 2)}
         self.assertEqual(callback("boundary"), "ok")
         self.assertEqual(len(consumer.call_args.args[0].encode("utf-8")), 256 * 1024)
         consumer.reset_mock()
-        decoder.return_value["value"] += "a"
+        decoder.return_value["blocks"] += "a"
         with self.assertRaisesRegex(ValueError, "decoded byte limit"):
             callback("overflow")
         consumer.assert_not_called()
