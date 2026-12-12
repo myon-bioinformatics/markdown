@@ -173,7 +173,7 @@ library imports the other automatically or adds a runtime dependency.
 ### Structured rich Markdown input (TOON)
 
 The caller supplies the official TOON codec and chooses trusted callbacks.
-Markdown owns the bounded envelope and dispatch, not producer schemas,
+Markdown owns bounded decoding and dispatch, not producer schemas,
 HTML/CSS or codec implementation:
 
 ~~~python
@@ -181,14 +181,18 @@ import markdown as md
 import toon_format
 from ascii_artist import figure_fence_html
 
-source = md.code_block(toon_format.dumps({
-    "renderer": "ascii-figure", "value": figure_spec,
-}), "toon")
+source = md.code_block(toon_format.dumps({"ascii-figure": figure_spec}), "toon")
 render = md.toon_fence_renderer(
     toon_format, text_renderers={"ascii-figure": figure_fence_html},
 )
 body = md.markdown_to_html(source, fence_renderers={"toon": render})
 ~~~
+
+A document selects its display once, as its only top-level key. For example,
+`math:\n  frac[2]: x,2` needs no `renderer` or `value` fields. Unknown names,
+multiple top-level keys and the retired `renderer`/`value` envelope are rejected.
+The host can register short figure names against the producer's existing APIs;
+Markdown does not infer a chart type from its data.
 
 A value renderer receives the decoded value directly (for example a math
 formula constructor). A text renderer receives bounded JSON for an existing
