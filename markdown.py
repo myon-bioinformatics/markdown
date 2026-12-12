@@ -151,7 +151,7 @@ __all__ = [
     "UNSUPPORTED",
 ]
 
-import argparse, ast, calendar as calendar_module, configparser, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
+import argparse, ast, calendar as calendar_module, configparser, contextvars, csv, doctest, email as email_module, email.message as email_message, email.policy as email_policy, email.utils as email_utils, graphlib, html as html_module, importlib.metadata as importlib_metadata, inspect, io, json, math, platform, re, statistics, sys, tokenize, tomllib, unicodedata
 from dataclasses import dataclass; from html.parser import HTMLParser; from pathlib import Path; from typing import Any, Callable, Iterable, Literal, Mapping; from urllib.parse import urljoin, urlparse
 
 
@@ -5366,14 +5366,30 @@ def _consume_blockquote(
     return "\n".join(parts), i
 
 
+_DEFINITION_LISTS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_definition_lists", default=False)
+_DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
+
+
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
-                     heading_ids: bool = False, reserved_ids: Iterable[str] = ()) -> str:
+                     heading_ids: bool = False, reserved_ids: Iterable[str] = (),
+                     definition_lists: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
     unchanged and escapes every ``<``):
 
+    - ``definition_lists=True``: a term line followed directly by one or more
+      ``: definition`` lines (a colon and a space or tab, no indent) becomes
+      ``<dl><dt>term</dt><dd>definition</dd></dl>``; consecutive such groups,
+      with or without blank lines between them, share one ``<dl>``. Term and
+      definition text get the same inline rendering as a paragraph. The term
+      must start its own block (after a blank line or another block), because
+      a line inside a paragraph stays part of that paragraph. One term per
+      ``<dt>``, one line per ``<dd>``; a definition has no continuation lines
+      or nested blocks. A ``: text`` line with no term above it stays a
+      paragraph. The option also applies inside alert bodies and to the
+      Markdown runs of ``raw_html=True``; it does not change headings or ids.
     - ``raw_html=True``: block-level HTML passes through as written (CommonMark
       HTML blocks: ``<script>`` / ``<style>`` / ``<pre>`` / ``<textarea>`` up to
       their closing tag, other block tags such as ``<div>`` / ``<p>`` /
@@ -5494,6 +5510,14 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
+    if definition_lists:
+        # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
+        token = _DEFINITION_LISTS.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids)
+        finally:
+            _DEFINITION_LISTS.reset(token)
     heading_slugs = ({position: slug for position, _level, _title, slug in
                       _heading_anchors(content, raw_html=raw_html, reserved_ids=reserved_ids)}
                      if heading_ids else None)
@@ -5657,6 +5681,30 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             return True
         return False
 
+    def term_at(index: int) -> bool:
+        """A term line: it starts a paragraph and the next line is a ``: definition`` line."""
+        return (index + 1 < len(lines) and not paragraph_interrupt(index) and not _DEFINITION_RE.match(lines[index])
+                and bool(_DEFINITION_RE.match(lines[index + 1])))
+
+    def consume_definition_list(start: int) -> tuple[str, int]:
+        parts = ["<dl>"]
+        index = start
+        while True:
+            parts.append(f"<dt>{render_inline(lines[index].strip())}</dt>")
+            index += 1
+            while index < len(lines) and _DEFINITION_RE.match(lines[index]):
+                parts.append(f"<dd>{render_inline(_DEFINITION_RE.match(lines[index]).group(1).strip())}</dd>")
+                index += 1
+            following = index
+            while following < len(lines) and not lines[following].strip():
+                following += 1
+            if following < len(lines) and term_at(following):
+                index = following
+                continue
+            break
+        parts.append("</dl>")
+        return "\n".join(parts), index
+
     while i < len(lines):
         line = lines[i]
         fence = _FENCE_RE.match(line)
@@ -5768,6 +5816,11 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         if not line.strip():
             close_list()
             i += 1
+            continue
+
+        if _DEFINITION_LISTS.get() and term_at(i):
+            html, i = consume_definition_list(i)
+            out.append(html)
             continue
 
         close_list()
