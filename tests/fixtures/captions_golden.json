@@ -1,0 +1,49 @@
+{
+ "cases": {
+  "alert": {
+   "sha256": "3de7bc412e8a34e274b33a4320e2ad8e4055bf152d48ca54caf07ca566e1abdf",
+   "source": "> [!NOTE]\n> ![a](a.png)\n> Figure: in alert\n"
+  },
+  "alone": {
+   "sha256": "cd47c7afefd28f131cbde7313022e50931dc944edf82c35c51e9872fefa5b116",
+   "source": "Table: alone\n\nFigure: alone\n"
+  },
+  "blank-between": {
+   "sha256": "3369ab6083ee1fd0a348ad2c78592315c0799e5576164155232bd7713cb080f3",
+   "source": "| a |\n| --- |\n\nTable: no\n\n![a](a.png)\n\nFigure: no\n"
+  },
+  "both": {
+   "sha256": "3dea1e685cd37cdd1ba79a7f6635734f059b72863845f0461ba9099d7022933c",
+   "source": "| a |\n| --- |\nTable: **x** | y\n\n![a](a.png \"t\")\nFigure: z\n"
+  },
+  "code": {
+   "sha256": "62f078b110ccbce4f3c75f43176a41aa99ba5802b62ea2f73da83c294cfd0925",
+   "source": "```\ncode\n```\nFigure: no\n"
+  },
+  "escape": {
+   "sha256": "97678de74cd5bbfcffaa6f76878a066dccfe624773ab89c69f95d1c12b76a106",
+   "source": "![a](a.png)\nFigure: <img src=x onerror=alert(1)>\n"
+  },
+  "figure": {
+   "sha256": "57aa39e698218bc3edfb712af89a06ebc60da60960aa2183a5f5b5597ab9e675",
+   "source": "![a](a.png)\nFigure: 図の説明\n"
+  },
+  "in-paragraph": {
+   "sha256": "5b7592d446426a26517d415ea9e5d13bbf42971ea6eb519c1b589e55c951a00d",
+   "source": "text\n![a](a.png)\nFigure: no\n"
+  },
+  "lowercase": {
+   "sha256": "8a64932e0663846323468c0b087d421908c17c7889677d04f66492a3c095050f",
+   "source": "| a |\n| --- |\ntable: no\n"
+  },
+  "table": {
+   "sha256": "5c115aa796099f436d7b3d626ff4ecf8182fa13ecdcd6dd77747088470e3f65a",
+   "source": "| a |\n| --- |\n| 1 |\nTable: 比較\n"
+  },
+  "unsafe": {
+   "sha256": "a57fff99dba5cf8ab6ce0bf066d0943a4212521e4989fbf1cf7c8b0ddcf8a12a",
+   "source": "![a](javascript:x)\nFigure: no\n"
+  }
+ },
+ "origin_main": "88dc950491fd2923275e0947f1cb15de83b87bac"
+}
