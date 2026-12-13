@@ -1,0 +1,57 @@
+{
+ "cases": {
+  "alert": {
+   "sha256": "e85ad1159605eba324aca1e307645157ca045339302e52a2058e79a1d97d4e76",
+   "source": "> [!NOTE]\n> [a]{.info}\n"
+  },
+  "badge": {
+   "sha256": "ca300602c1faf47b6ec3a97ee27951708b18b41b9d3a544e31f1ce5578ffd6d8",
+   "source": "[Single]{.badge .info} and [x]{.info .badge} and [b]{.badge}\n"
+  },
+  "code": {
+   "sha256": "4631bb2386ff05cfacc1492be382c6d36a7628075d0e4841fe4a22c38d242ba4",
+   "source": "`[a]{.info}` [`c`]{.info}\n"
+  },
+  "fenced": {
+   "sha256": "14d5d25ae3e7ccb1d25cd69f7797cddf89108c96f5d6b8222f9d1fd32d69181d",
+   "source": "```\n[a]{.info}\n```\n"
+  },
+  "footnote": {
+   "sha256": "aa06ec430ffc76e7f75a12e147438ca1ff924bfc7fc875b26c36a89f71ba32a0",
+   "source": "[^1]{.info}\n\n[^1]: note\n"
+  },
+  "heading": {
+   "sha256": "975a2cb6fc759ea388ff1382dca110dfaab820836da1d880a5cfb275884bbf56",
+   "source": "# h [a]{.info}\n\n## [b]{.badge .danger}\n"
+  },
+  "long-label": {
+   "sha256": "fb2295d13e936e110dd09ff1db40573ff93fe98202564277d5ecb0fd94810752",
+   "source": "[とても長いラベルとても長いラベルとても長いラベルとても長いラベルとても長いラベル]{.badge .accent}\n"
+  },
+  "nested": {
+   "sha256": "6b13146627c781e098ddcb5998a4719ea7dc8497c17547484ae7382af84a2f31",
+   "source": "**[太字 *斜体*]{.warning}** [<img src=x onerror=alert(1)>]{.danger}\n"
+  },
+  "qiita": {
+   "sha256": "8ddc2b27fc53514204b2954a12cf6360a64eea42d09ad0cae97b5da30f0e39d2",
+   "source": ":::note\n[a]{.info}\n:::\n"
+  },
+  "rejected": {
+   "sha256": "b8300642e5ea4a78730f64ca10d9df0e3d67d6da3f262a225ba7ee6a474bc741",
+   "source": "[a]{.bad} [a]{.info .success} [a]{.badge .badge} [a]{#id} [a]{.info key=v} ![a]{.info}\n"
+  },
+  "table": {
+   "sha256": "c9d7dc829ded5e153603814e724fb31338853d1d1b760cf4dc3a5765bb28dfbd",
+   "source": "| パターン | コスト |\n| --- | --- |\n| Single | [低]{.success} |\n"
+  },
+  "tone": {
+   "sha256": "b9725a38a612f3783afad4c6e5a00d0938f4bb247c9bc4ac4a175daa3867dbb7",
+   "source": "[低]{.success} risk\n"
+  },
+  "unclosed": {
+   "sha256": "63f8115d206f9c17a775006e560248fdbd95de137c303fdf0d2660479621192a",
+   "source": "[a]{.info [a {.info} [a]{.info\n"
+  }
+ },
+ "origin_main": "88dc950491fd2923275e0947f1cb15de83b87bac"
+}
