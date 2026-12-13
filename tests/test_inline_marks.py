@@ -168,8 +168,8 @@ def test_bracketed_spans_passes_through_with_inline_marks():
     assert im('[==x==]{.info}\n', bracketed_spans=True) == '<p><span class="md-tone md-tone-info"><mark>x</mark></span></p>\n'
 
 
-# Superscript and subscript content is one token: no punctuation or separator, in any script, so a ^ or ~ cannot pair
-# across the punctuation between two exponents. ASCII - / + stay allowed for signs and fractions.
+# Superscript and subscript content is one token: no whitespace and no non-ASCII punctuation, so a ^ or ~ cannot pair
+# across the 、 or 。 between two exponents. ASCII punctuation stays allowed, as in Pandoc, which forbids only spaces.
 FIRST_ORDER_LINE = "時刻2での残量は順に e^(−1)、e^(−1/2)、e^(−1/4) 倍で、約36.8・60.7・77.9です。"
 
 
@@ -179,31 +179,45 @@ def test_the_first_order_relaxation_sentence_stays_literal():
 
 @pytest.mark.parametrize("source", [
     "x^2^", "H~2~O", "e^-t/τ^", "10^-3^", "x^n+1^", "10^-3/2^", "10^−3^", "2^n−1^", "x^2^、y^3^", "H~2~O、CO~2~", "1^st^ と 2^nd^",
-    "E=mc^2^", "x^２^", "x^=2^", "x^<b>^", "x^a>b^",
+    "E=mc^2^", "x^２^", "x^=2^", "x^<b>^", "x^a>b^", "x^(n)^", "x^a.b^", "10^2.5^", "x^a_b^", "x^(−1)^", "x^a,b^", "x^a:b^",
+    "x^a;b^", "x^a&b^", "H~a.b~O", "H~(n)~O",
 ])
-def test_plain_exponents_signs_slashes_and_marks_beside_punctuation_still_work(source):
+def test_plain_exponents_ascii_punctuation_and_marks_beside_punctuation_still_work(source):
     shown = im(source)
     assert shown != md.markdown_to_html(source) and re.search(r"<(sup|sub)>", shown), source
 
 
-@pytest.mark.parametrize("content", [
-    "(−1)", "a、b", "a。b", "a，b", "a．b", "a・b", "「a」", "（a）", "a！", "a？", "a.b", "a,b", "a:b", "a;b", "(n)", "a'b", 'a"b',
-    "a*b", "a!b", "a%b", "a#b", "a_b", "a&b", "a&lt;b、", "a–b", "a—b", "a«b»", "a〈b〉", "a【b】", "a‥b", "a…b", "a\u00a0b", "a\u3000b", "a\u2009b",
+@pytest.mark.parametrize("source, html", [
+    ("x^(n)^", "<p>x<sup>(n)</sup></p>\n"), ("x^a.b^", "<p>x<sup>a.b</sup></p>\n"), ("10^2.5^", "<p>10<sup>2.5</sup></p>\n"),
+    ("x^a_b^", "<p>x<sup>a_b</sup></p>\n"), ("H~2~O", "<p>H<sub>2</sub>O</p>\n"), ("H~a,b~O", "<p>H<sub>a,b</sub>O</p>\n"),
 ])
-def test_superscript_and_subscript_content_with_punctuation_or_a_separator_stays_literal(content):
+def test_ascii_punctuation_inside_superscript_and_subscript_renders(source, html):
+    assert im(source) == html
+
+
+@pytest.mark.parametrize("content", [
+    "a、b", "a。b", "a，b", "a．b", "a・b", "「a」", "（a）", "a！", "a？", "(−1)、e", "a–b", "a—b", "a«b»", "a〈b〉", "a【b】", "a‥b", "a…b",
+    "a\u00a0b", "a\u3000b", "a\u2009b", "a b", "a\tb",
+])
+def test_superscript_and_subscript_content_with_non_ascii_punctuation_or_whitespace_stays_literal(content):
     for source in (f"x^{content}^", f"H~{content}~O"):
         assert im(source) == md.markdown_to_html(source), source
 
 
+def test_content_with_a_space_stays_literal():
+    for source in ("^a b^", "x^a b^", "~a b~", "H~a b~O"):
+        assert im(source) == md.markdown_to_html(source), source
+
+
 def test_a_refused_pair_does_not_stop_a_later_valid_one_and_other_marks_keep_punctuation():
-    assert im("x^(n)^ と x^2^") == "<p>x^(n)^ と x<sup>2</sup></p>\n"
+    assert im("x^a、b^ と x^2^") == "<p>x^a、b^ と x<sup>2</sup></p>\n"
     assert im("~a、b~ と H~2~O") == "<p>~a、b~ と H<sub>2</sub>O</p>\n"
     assert im("==a、b== ++a、b++") == "<p><mark>a、b</mark> <kbd>a、b</kbd></p>\n"
     assert im("^a、b^") == md.markdown_to_html("^a、b^")
 
 
-def test_the_script_content_rule_names_its_exceptions():
-    assert md._SCRIPT_SIGNS == frozenset("-/+")
-    assert md._script_content_allowed("-t/τ+1") and md._script_content_allowed("")
-    assert not md._script_content_allowed("a、b") and not md._script_content_allowed("a b")
-    assert "ASCII signs and the slash" in Path(md.__file__).read_text(encoding="utf-8")
+def test_the_script_content_rule_is_unicode_categories_and_names_its_reason():
+    assert md._script_content_allowed("(n)a.b_c,&;:/-+") and md._script_content_allowed("")
+    assert not md._script_content_allowed("a、b") and not md._script_content_allowed("a b") and not md._script_content_allowed("a\u00a0b")
+    source = Path(md.__file__).read_text(encoding="utf-8")
+    assert "Pandoc, which forbids only spaces" in source

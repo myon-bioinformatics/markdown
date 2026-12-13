@@ -5395,25 +5395,25 @@ _INLINE_SPAN_TOKEN_RE = re.compile(
 )
 _INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
 # Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
-# A pair is a compiled pattern and the tag it wraps its content in; ^sup^ and ~sub~ also refuse content with punctuation.
+# A pair is a compiled pattern and the tag it wraps its content in; ^sup^ and ~sub~ also refuse content with a space or
+# non-ASCII punctuation.
 _INLINE_MARK_RES = (
     (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), "kbd"),
     (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), "mark"),
     (re.compile(r"\^([^\s^\[\]]+)\^"), "sup"),
     (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), "sub"),
 )
-# ASCII signs and the slash of an exponent stay allowed: 10^-3^, x^n+1^, e^-t/τ^ and 10^-3/2^ are one token each. The
-# Unicode minus U+2212 is a symbol (Sm), not punctuation, so 10^−3^ stays as it was.
-_SCRIPT_SIGNS = frozenset("-/+")
 
 
 def _script_content_allowed(content: str) -> bool:
-    """Whether ^…^ / ~…~ content holds no punctuation or separator (Unicode categories P* and Z*, any script, so 、。（）
-    and the rest are refused too) apart from the ASCII - / + of _SCRIPT_SIGNS. Without this, e^(−1)、e^(−1/2) pairs the
-    ^ after the first exponent with the ^ before the second and swallows the text between them."""
-    # The text is already escaped here, so &lt; and &gt; stand for < and >, which are symbols (Sm) and not punctuation.
-    plain = html_module.unescape(content)
-    return all(char in _SCRIPT_SIGNS or unicodedata.category(char)[0] not in "PZ" for char in plain)
+    """Whether ^…^ / ~…~ content holds no whitespace (Unicode category Z*, any script) and no non-ASCII punctuation
+    (category P* above U+007F, such as 、。「」・). ASCII punctuation is allowed, so x^(n)^, x^a.b^, 10^2.5^, x^a_b^ and
+    e^-t/τ^ are one token each, as in Pandoc, which forbids only spaces inside ^…^ and ~…~. Without this,
+    e^(−1)、e^(−1/2) pairs the ^ after the first exponent with the ^ before the second and swallows the text between them."""
+    # Whitespace is also kept out by the patterns above; Z* is checked here so the rule reads whole. The content is
+    # already HTML-escaped, but &lt; &gt; &amp; are ASCII, which this rule allows, so no unescaping is needed.
+    return all(unicodedata.category(char)[0] != "Z" and not (ord(char) > 127 and unicodedata.category(char)[0] == "P")
+               for char in content)
 
 
 def _inline_mark_html(match: re.Match[str], tag: str) -> str:
