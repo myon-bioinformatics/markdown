@@ -190,3 +190,8 @@ def test_property_only_documents_with_a_span_change_and_every_span_class_is_allo
         assert shown.count("<span") == shown.count("</span>"), repr(source)
         assert shown.replace("<span", "").replace("</span>", "") != shown
     assert seen["changed"] > 100 and seen["same"] > 100, seen
+
+
+def test_table_alignment_passes_through_with_bracketed_spans():
+    shown = bs("| a |\n|:-:|\n| [低]{.success} |\n", table_alignment=True)
+    assert '<td style="text-align:center"><span class="md-tone md-tone-success">低</span></td>' in shown
