@@ -1,0 +1,53 @@
+{
+ "cases": {
+  "alert": {
+   "sha256": "abeeb69c329b26bd8f3aa6d452e794fbb672c7d4b820e44087271e13c96e7bd1",
+   "source": "> [!NOTE]\n> HTML\n\n*[HTML]: H\n"
+  },
+  "code-link": {
+   "sha256": "ff6fa76200912e6eb8939d37a79588808671da8aa5c80493e8554f72f92135c6",
+   "source": "*[A]: b\n\n`A` [A](https://e.com/A) **A**\n"
+  },
+  "defined": {
+   "sha256": "7718cdf682a6b9527629d1dd4b89ef6d6876e2a9e70a9852133c96d78fbb9f82",
+   "source": "*[HTML]: HyperText Markup Language\n\nHTML と HTMLを XHTML HTMLX\n"
+  },
+  "empty-title": {
+   "sha256": "cd38ed654c7d8436e0dbd664750a4770c0fba76eb1e2e75d74f4b96da5a9c114",
+   "source": "*[A]:\n\nA\n"
+  },
+  "escape": {
+   "sha256": "f6ca4091e2df8e26c6187d06141789603c026f53fcb415636cf7511fe521b863",
+   "source": "*[A]: <img src=x onerror=alert(1)>\n\nA\n"
+  },
+  "fenced": {
+   "sha256": "ca6adeee9e8539e956f861ee4e0f1e44117d36530dbead430d7162ecbe4b741d",
+   "source": "```\n*[A]: b\n```\nA\n"
+  },
+  "heading": {
+   "sha256": "ec9252645472d572c97254980e742319062e8a8b946713547234f824019bb1ed",
+   "source": "# HTML\n\n*[HTML]: H\n"
+  },
+  "japanese": {
+   "sha256": "5296c26215bbbbecd6ccb60c15f06f575c1e7be119ea197e2206e594e54ef3f3",
+   "source": "*[厚労省]: 厚生労働省\n\n厚労省の発表\n"
+  },
+  "join": {
+   "sha256": "34ea933604274cb0c021270e59b18c995724803ecdc598bee1f16440232e948d",
+   "source": "para\n*[A]: b\nnext A\n"
+  },
+  "list-like": {
+   "sha256": "a1d175bf29e1f0b140ab2d35df51e35cdb73c9fd5598b4201380bab7adc6dd66",
+   "source": "* [A]: b\n"
+  },
+  "longest": {
+   "sha256": "8a37c7529c244b2acdfcabed9564baad4eaedceda4f33cf86c7c8a15a82fcaad",
+   "source": "*[HTML]: a\n*[HTML5]: b\n\nHTML5 HTML\n"
+  },
+  "no-def": {
+   "sha256": "5240b5bd694dc4f8e8f42cf4a89c089ef4e28a5f7852f7a84d9850d69252d2b2",
+   "source": "HTML only\n"
+  }
+ },
+ "origin_main": "88dc950491fd2923275e0947f1cb15de83b87bac"
+}
