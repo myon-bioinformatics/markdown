@@ -5367,13 +5367,21 @@ def _consume_blockquote(
 
 
 _DEFINITION_LISTS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_definition_lists", default=False)
+_INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
+# Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
+_INLINE_MARK_RES = (
+    (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), r"<kbd>\1</kbd>"),
+    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*?[^\s=])==(?!=)"), r"<mark>\1</mark>"),
+    (re.compile(r"\^([^\s^\[\]]+)\^"), r"<sup>\1</sup>"),
+    (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), r"<sub>\1</sub>"),
+)
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 
 
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False) -> str:
+                     definition_lists: bool = False, inline_marks: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5390,6 +5398,18 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       or nested blocks. A ``: text`` line with no term above it stays a
       paragraph. The option also applies inside alert bodies and to the
       Markdown runs of ``raw_html=True``; it does not change headings or ids.
+    - ``inline_marks=True``: ``++Ctrl+S++`` becomes ``<kbd>Ctrl+S</kbd>``,
+      ``==text==`` ``<mark>text</mark>``, ``x^2^`` ``x<sup>2</sup>`` and ``H~2~O``
+      ``H<sub>2</sub>O``. Each pair needs a non-space character just inside both
+      delimiters, stays on one line and is not touching a third delimiter
+      character (so ``+++``, ``===`` and ``~~strike~~`` keep their old meaning);
+      ``==…==`` cannot contain ``==``, and ``^…^`` / ``~…~`` cannot contain spaces
+      (``^…^`` not ``[`` or ``]`` either, so an undefined ``[^1]`` stays literal).
+      The marks nest with ``**`` / ``*`` / ``~~`` and are applied after them.
+      Code spans, links, images and footnote references are untouched; an
+      unmatched delimiter stays text. A bare URL is plain text, so a ``~…~`` /
+      ``^…^`` pair inside one is read as a mark. The option also applies inside
+      alert bodies and to the Markdown runs of ``raw_html=True``.
     - ``raw_html=True``: block-level HTML passes through as written (CommonMark
       HTML blocks: ``<script>`` / ``<style>`` / ``<pre>`` / ``<textarea>`` up to
       their closing tag, other block tags such as ``<div>`` / ``<p>`` /
@@ -5510,6 +5530,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
+    if inline_marks:
+        # One flag for the whole document, like definition_lists below.
+        token = _INLINE_MARKS.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists)
+        finally:
+            _INLINE_MARKS.reset(token)
     if definition_lists:
         # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
         token = _DEFINITION_LISTS.set(True)
@@ -5589,6 +5618,9 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
         text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
         text = _STRIKETHROUGH_RE.sub(r"<del>\1</del>", text)
+        if _INLINE_MARKS.get():
+            for mark_re, mark_html in _INLINE_MARK_RES:
+                text = mark_re.sub(mark_html, text)
         for index, snippet in enumerate(placeholders):
             text = text.replace(f"\x00PH{index}\x00", snippet)
         return text
