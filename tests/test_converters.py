@@ -1386,6 +1386,92 @@ def test_markdown_to_terminal_rejects_tiny_width() -> None:
         md.markdown_to_terminal("# x\n", width=10)
 
 
+class _FakeToon:
+    """Caller-supplied codec stand-in: returns a preset decoded document."""
+
+    def __init__(self, document: object) -> None:
+        self.document = document
+
+    def loads(self, text: str, *, strict: bool = False) -> object:
+        assert strict
+        return self.document
+
+
+TERMINAL_FIGURE = {
+    "terminal": {
+        "title": "受付の待ち行列（模式）",
+        "frames": [
+            {"label": "⏱️ 0分", "lines": ["🟦🟦⬜  待ち 2人", "受付 → 窓口"]},
+            {"label": "⏱️ 5分", "lines": ["⬜⬜⬜  待ち 0人"]},
+        ],
+    }
+}
+
+
+def test_figure_frames_terminal_is_json_able() -> None:
+    frames = md.figure_frames("terminal", TERMINAL_FIGURE["terminal"])
+    assert frames[0] == {
+        "kind": "terminal", "title": "受付の待ち行列（模式）",
+        "label": "⏱️ 0分", "lines": ["🟦🟦⬜  待ち 2人", "受付 → 窓口"],
+    }
+    assert len(frames) == 2
+    assert md.figure_frames("math", {"frac": ["x", 2]}) == []
+    assert md.figure_frames("terminal", "not a dict") == []
+
+
+def test_markdown_to_terminal_renders_toon_frames() -> None:
+    source = "```toon\nterminal:\n  title: 受付の待ち行列（模式）\n```\n"
+    out = md.markdown_to_terminal(source, color=False, toon=_FakeToon(TERMINAL_FIGURE))
+    lines = out.splitlines()
+    assert "┌─ 受付の待ち行列（模式） ⏱️ 0分" in lines
+    assert "│ 🟦🟦⬜  待ち 2人" in lines
+    assert "┌─ 受付の待ち行列（模式） ⏱️ 5分" in lines
+    assert lines.count("└─") == 2
+    # Without a codec the fence stays literal source text.
+    plain = md.markdown_to_terminal(source, color=False)
+    assert "┌─ toon" in plain and "terminal:" in plain
+
+
+def test_figure_frames_checklist_diagram_panel() -> None:
+    checklist = md.figure_frames("checklist", {
+        "title": "申請の進め方",
+        "sections": [{"heading": "確認すること", "items": [
+            {"label": "原稿を用意", "state": "done", "note": "根拠も一緒に。"},
+            {"label": "内容を審査", "state": "doing"},
+            {"label": "結果を共有", "state": "todo"},
+        ]}],
+    })
+    assert checklist[0]["lines"] == [
+        "確認すること", "☑ 原稿を用意 — 根拠も一緒に。", "◐ 内容を審査", "☐ 結果を共有",
+    ]
+    diagram = md.figure_frames("diagram", {
+        "title": "流れ",
+        "nodes": [{"id": "q", "label": "検査方式"}, {"id": "hit", "label": "結果を復元"}],
+        "rows": [["q"], ["hit"]],
+        "edges": [{"source": "q", "target": "hit", "label": "保存済み"}],
+    })
+    assert diagram[0]["lines"] == ["[検査方式]", "[結果を復元]", "検査方式 → 結果を復元（保存済み）"]
+    panel = md.figure_frames("panel", {
+        "title": "比較", "caption": "注記。",
+        "figures": [{"grid": {"title": "正常", "matrix": [[0, 1, 0]],
+                              "items": [{"value": 0, "char": "M"}, {"value": 1, "char": "H"}],
+                              "caption": "異常候補なし"}}],
+    })
+    assert [frame["kind"] for frame in panel] == ["panel", "grid"]
+    assert panel[1]["lines"] == ["MHM", "異常候補なし"]
+
+
+def test_frames_to_html_is_semantic_and_escaped() -> None:
+    frames = md.figure_frames("terminal", {
+        "title": "<待ち行列>", "frames": [{"label": "0分", "lines": ["a < b & c"]}],
+    })
+    html = md.frames_to_html(frames)
+    assert html == (
+        '<figure data-kind="terminal"><figcaption>&lt;待ち行列&gt; 0分</figcaption>'
+        "<pre>a &lt; b &amp; c</pre></figure>"
+    )
+
+
 # ═══ · table data conversion ═════════════════════════════════════════════════════════════════════════════
 # P2 table data conversions and CJK display-width contracts.
 

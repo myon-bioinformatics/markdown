@@ -90,6 +90,8 @@ __all__ = [
     "markdown_to_email",
     "markdown_to_man",
     "markdown_to_terminal",
+    "figure_frames",
+    "frames_to_html",
     "markdown_to_slack_mrkdwn",
     "slack_mrkdwn_to_markdown",
     "chat_messages_to_markdown",
@@ -233,7 +235,9 @@ SUPPORTED = {
         "(no host/user identity), RFC 5322 email <-> Markdown (multipart/alternative; "
         "never sent, attachments listed not decoded), Markdown -> man(7) troff (request-injection safe), "
         "Markdown -> rich terminal (ANSI SGR + OSC 8 links + box-drawing tables, "
-        "escape-injection safe, color=False for pipes)",
+        "escape-injection safe, color=False for pipes; TOON figures via "
+        "figure_frames frames rendered as box-character コマ, same frames to "
+        "semantic HTML via frames_to_html)",
         "dialects: Markdown <-> Slack mrkdwn / Org-mode / MediaWiki / Jira wiki on the markdown lite "
         "subset (headings, lines, fences, nested lists, quotes, rules, bold/italic/strike/code/links); "
         "LLM chat messages <-> ## Role sections (string content, known roles, ambiguity rejected)",
@@ -7234,7 +7238,157 @@ def _terminal_table(rows: list[list[str]], aligns: list[str], color: bool) -> li
     return out
 
 
-def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80) -> str:
+def _frame_text(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+def figure_frames(kind: str, value: Any) -> list[dict[str, Any]]:
+    """Reduce a decoded TOON figure to renderer-agnostic frames (コマ).
+
+    A frame is a JSON-able dict ``{"kind", "title", "label", "lines"}``:
+    the figure kind, its title, this frame's label (e.g. a moment in a
+    ``terminal`` sequence), and plain-text body lines. This is the shared
+    intermediate model: the terminal renderer draws each frame with box
+    characters, :func:`frames_to_html` emits semantic HTML
+    (``<figure>``/``<figcaption>``/``<pre>``, no CSS or JS), and other
+    repositories can render the same frames their own way. Supported
+    kinds: ``terminal`` (one frame per moment), ``checklist`` (☐/◐/☑
+    items), ``diagram`` (rows of cards plus ``source → target`` edges),
+    ``graph`` (node edges), ``grid`` (matrix rows as characters), and
+    ``panel`` (its figures' frames in order). Unknown kinds and
+    malformed values return ``[]`` so callers can fall back to showing
+    the source. ``value`` is the already-decoded TOON input (see
+    :func:`toon_fence_renderer` for the caller-supplied codec contract).
+    """
+    if not isinstance(value, dict):
+        return []
+    title = _frame_text(value.get("title"))
+    if kind == "terminal":
+        frames = []
+        for frame in value.get("frames") or []:
+            if isinstance(frame, dict):
+                lines = [_frame_text(line) for line in frame.get("lines") or []]
+                frames.append({"kind": kind, "title": title,
+                               "label": _frame_text(frame.get("label")), "lines": lines})
+        return frames
+    if kind == "checklist":
+        marks = {"done": "☑", "doing": "◐", "todo": "☐"}
+        lines: list[str] = []
+        for section in value.get("sections") or []:
+            if not isinstance(section, dict):
+                continue
+            if section.get("heading"):
+                lines.append(_frame_text(section["heading"]))
+            for item in section.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                line = f"{marks.get(_frame_text(item.get('state')), '☐')} {_frame_text(item.get('label'))}"
+                if item.get("note"):
+                    line += f" — {_frame_text(item['note'])}"
+                lines.append(line)
+        return [{"kind": kind, "title": title, "label": "", "lines": lines}] if lines else []
+    if kind == "diagram":
+        labels = {}
+        for node in value.get("nodes") or []:
+            if isinstance(node, dict) and node.get("id") is not None:
+                labels[_frame_text(node["id"])] = _frame_text(node.get("label") or node["id"])
+        lines = []
+        for row in value.get("rows") or []:
+            if isinstance(row, list) and row:
+                lines.append("  ".join(f"[{labels.get(_frame_text(cell), _frame_text(cell))}]" for cell in row))
+        for edge in value.get("edges") or []:
+            if isinstance(edge, dict):
+                source = labels.get(_frame_text(edge.get("source")), _frame_text(edge.get("source")))
+                target = labels.get(_frame_text(edge.get("target")), _frame_text(edge.get("target")))
+                line = f"{source} → {target}"
+                if edge.get("label"):
+                    line += f"（{_frame_text(edge['label'])}）"
+                lines.append(line)
+        return [{"kind": kind, "title": title, "label": "", "lines": lines}] if lines else []
+    if kind == "graph":
+        node_labels = value.get("node_labels") or {}
+        edge_labels = value.get("edge_labels") or []
+        lines = []
+        for index, edge in enumerate(value.get("edges") or []):
+            if isinstance(edge, list) and len(edge) >= 2:
+                source = _frame_text(node_labels.get(edge[0], edge[0])) if isinstance(node_labels, dict) else _frame_text(edge[0])
+                target = _frame_text(node_labels.get(edge[1], edge[1])) if isinstance(node_labels, dict) else _frame_text(edge[1])
+                line = f"{source} → {target}"
+                if index < len(edge_labels) and edge_labels[index]:
+                    line += f"（{_frame_text(edge_labels[index])}）"
+                lines.append(line)
+        return [{"kind": kind, "title": title, "label": "", "lines": lines}] if lines else []
+    if kind == "grid":
+        chars = {}
+        for item in value.get("items") or []:
+            if isinstance(item, dict) and "value" in item:
+                chars[item["value"]] = _frame_text(item.get("char") or item["value"])
+        lines = ["".join(chars.get(cell, _frame_text(cell)) for cell in row)
+                 for row in value.get("matrix") or [] if isinstance(row, list)]
+        if value.get("caption"):
+            lines.append(_frame_text(value["caption"]))
+        return [{"kind": kind, "title": title, "label": "", "lines": lines}] if lines else []
+    if kind == "panel":
+        frames = []
+        for figure in value.get("figures") or []:
+            if isinstance(figure, dict) and len(figure) == 1:
+                sub_kind, sub_value = next(iter(figure.items()))
+                frames.extend(figure_frames(_frame_text(sub_kind), sub_value))
+        if frames and (title or value.get("caption")):
+            frames.insert(0, {"kind": kind, "title": title, "label": "",
+                              "lines": [_frame_text(value["caption"])] if value.get("caption") else []})
+        return frames
+    return []
+
+
+def frames_to_html(frames: list[dict[str, Any]]) -> str:
+    """Render :func:`figure_frames` output as semantic HTML, no CSS/JS.
+
+    Each frame becomes ``<figure data-kind="...">`` with a
+    ``<figcaption>`` (title and label) and a ``<pre>`` body, so the same
+    frames the terminal draws with box characters work on the web with
+    standard elements only; styling is the host page's choice. All text
+    is HTML-escaped.
+    """
+    out = []
+    for frame in frames:
+        caption = " ".join(part for part in (frame.get("title"), frame.get("label")) if part)
+        body = "\n".join(_frame_text(line) for line in frame.get("lines") or [])
+        parts = [f'<figure data-kind="{html_module.escape(_frame_text(frame.get("kind")), quote=True)}">']
+        if caption:
+            parts.append(f"<figcaption>{html_module.escape(caption)}</figcaption>")
+        parts.append(f"<pre>{html_module.escape(body)}</pre></figure>")
+        out.append("".join(parts))
+    return "\n".join(out)
+
+
+def _terminal_frames(frames: list[dict[str, Any]], color: bool) -> list[str]:
+    """Draw frames as box-character コマ: header rule, body, footer rule."""
+    out: list[str] = []
+    for frame in frames:
+        header = " ".join(part for part in (frame["title"], frame["label"]) if part) or frame["kind"]
+        out.append(_terminal_sgr(f"┌─ {header}", "1;36", color))
+        out.extend("│ " + _terminal_clean(line) for line in frame["lines"])
+        out.append(_terminal_sgr("└─", "2", color))
+    return out
+
+
+def _terminal_toon_frames(body: str, toon: Any) -> list[dict[str, Any]]:
+    """Decode a TOON fence with the caller's codec; [] means show source."""
+    loads = getattr(toon, "loads", None)
+    if not callable(loads):
+        return []
+    try:
+        document = loads(body, strict=True)
+    except Exception:
+        return []
+    if type(document) is not dict or len(document) != 1:
+        return []
+    kind, value = next(iter(document.items()))
+    return figure_frames(_frame_text(kind), value) if isinstance(kind, str) else []
+
+
+def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80, toon: Any = None) -> str:
     """Render the Markdown lite subset for a rich terminal (one-way).
 
     The terminal counterpart of ``markdown_to_html``: headings get ANSI
@@ -7247,8 +7401,13 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80) -
     emoji aware). ``color=False`` emits the same layout with no escape
     sequences, for pipes and logs. Control characters in the source are
     replaced with U+FFFD, so Markdown text can never inject terminal
-    escapes. Figures (TOON/math/Mermaid fences), footnotes, details
-    containers, and raw HTML stay literal source text for now.
+    escapes. With a caller-supplied TOON codec (``toon=``, same contract
+    as :func:`toon_fence_renderer`), ``toon`` fences whose figure kind
+    :func:`figure_frames` supports (terminal/checklist/diagram/graph/
+    grid/panel) render as box-character frames (コマ); without a codec,
+    or for other kinds (math, multi-series, ...), the fence stays
+    literal source text, as do footnotes, details containers, and raw
+    HTML for now.
     """
     if width < 20:
         raise ValueError("markdown_to_terminal width must be at least 20")
@@ -7272,6 +7431,11 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80) -
                 out.append(_terminal_sgr(rule_char * min(width, max(4, _display_width(_lite_plain(_lite_inline(text))))), "2", color))
         elif kind == "code":
             lang, body = block[1], block[2]
+            frames = _terminal_toon_frames(body, toon) if lang == "toon" and toon is not None else []
+            if frames:
+                out.extend(_terminal_frames(frames, color))
+                index += 1
+                continue
             if lang:
                 out.append(_terminal_sgr(f"┌─ {lang}", "2", color))
             out.extend("│ " + _terminal_clean(line) for line in body.split("\n"))
