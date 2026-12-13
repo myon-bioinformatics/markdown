@@ -5404,12 +5404,33 @@ _INLINE_SPAN_TOKEN_RE = re.compile(
 )
 _INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
 # Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
+# A pair is a compiled pattern and the tag it wraps its content in; ^sup^ and ~sub~ also refuse content with a space or
+# non-ASCII punctuation.
 _INLINE_MARK_RES = (
-    (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), r"<kbd>\1</kbd>"),
-    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), r"<mark>\1</mark>"),
-    (re.compile(r"\^([^\s^\[\]]+)\^"), r"<sup>\1</sup>"),
-    (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), r"<sub>\1</sub>"),
+    (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), "kbd"),
+    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), "mark"),
+    (re.compile(r"\^([^\s^\[\]]+)\^"), "sup"),
+    (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), "sub"),
 )
+
+
+def _script_content_allowed(content: str) -> bool:
+    """Whether ^…^ / ~…~ content holds no whitespace (Unicode category Z*, any script) and no non-ASCII punctuation
+    (category P* above U+007F, such as 、。「」・). ASCII punctuation is allowed, so x^(n)^, x^a.b^, 10^2.5^, x^a_b^ and
+    e^-t/τ^ are one token each, as in Pandoc, which forbids only spaces inside ^…^ and ~…~. Without this,
+    e^(−1)、e^(−1/2) pairs the ^ after the first exponent with the ^ before the second and swallows the text between them."""
+    # Whitespace is also kept out by the patterns above; Z* is checked here so the rule reads whole. The content is
+    # already HTML-escaped, but &lt; &gt; &amp; are ASCII, which this rule allows, so no unescaping is needed.
+    return all(unicodedata.category(char)[0] != "Z" and not (ord(char) > 127 and unicodedata.category(char)[0] == "P")
+               for char in content)
+
+
+def _inline_mark_html(match: re.Match[str], tag: str) -> str:
+    """The marked HTML of one pair, or the pair unchanged when a sup/sub content is refused."""
+    content = match.group(1)
+    if tag in ("sup", "sub") and not _script_content_allowed(content):
+        return match.group(0)
+    return f"<{tag}>{content}</{tag}>"
 # The document's abbreviations as (pattern, {term: title}), or None when the option is off or nothing is defined.
 _ABBREVIATIONS: contextvars.ContextVar[tuple[re.Pattern[str], dict[str, str]] | None] = contextvars.ContextVar(
     "markdown_abbreviations", default=None)
@@ -5898,7 +5919,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         text = _STRIKETHROUGH_RE.sub(r"<del>\1</del>", text)
         if _INLINE_MARKS.get():
             for mark_re, mark_html in _INLINE_MARK_RES:
-                text = mark_re.sub(mark_html, text)
+                text = mark_re.sub(lambda match, tag=mark_html: _inline_mark_html(match, tag), text)
         for index, snippet in enumerate(placeholders):
             text = text.replace(f"\x00PH{index}\x00", snippet)
         return text
