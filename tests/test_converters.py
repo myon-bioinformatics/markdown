@@ -1124,6 +1124,7 @@ def test_exports() -> None:
         "email_to_markdown",
         "markdown_to_email",
         "markdown_to_man",
+        "markdown_to_terminal",
     ):
         assert name in md.__all__
 
@@ -1318,6 +1319,71 @@ def test_markdown_to_man_rejects_control_characters_in_th_fields(field: str, bad
     kwargs = {"name": "tool", field: bad}
     with pytest.raises(ValueError, match=field):
         md.markdown_to_man("# NAME\n", **kwargs)
+
+
+# --- terminal -------------------------------------------------------------
+
+TERMINAL_SOURCE = (
+    "# Title\n"
+    "\n"
+    "Some **bold** and *italic* and `code` and [docs](https://example.com).\n"
+    "\n"
+    "- [x] done\n"
+    "- [ ] todo\n"
+    "1. first\n"
+    "2. second\n"
+    "\n"
+    "> [!WARNING]\n"
+    "> careful *here*\n"
+    "\n"
+    "| 観点 | 値 |\n"
+    "| --- | ---: |\n"
+    "| 幅 | 3 |\n"
+    "\n"
+    "```python\n"
+    "print('hi')\n"
+    "```\n"
+)
+
+
+def test_markdown_to_terminal_plain_layout() -> None:
+    out = md.markdown_to_terminal(TERMINAL_SOURCE, color=False)
+    assert "\x1b" not in out
+    lines = out.splitlines()
+    assert lines[0] == "Title"
+    assert set(lines[1]) == {"═"}
+    assert "Some bold and italic and code and docs <https://example.com>." in lines
+    assert "☑ done" in lines and "☐ todo" in lines
+    assert "1. first" in lines and "2. second" in lines
+    assert "▎ Warning" in lines
+    assert "│ careful here" in lines
+    assert "┌─ python" in lines and "│ print('hi')" in lines and "└─" in lines
+    start = next(i for i, line in enumerate(lines) if line.startswith("┌─") is False and line.startswith("┌"))
+    end = next(i for i, line in enumerate(lines) if line.startswith("└─") is False and line.startswith("└"))
+    table = lines[start:end + 1]
+    assert len(table) == 5
+    assert any("観点" in line and "値" in line for line in table)
+    # Box rows align by display width: every table line is equally wide.
+    assert len({md._display_width(line) for line in table}) == 1
+
+
+def test_markdown_to_terminal_color_and_osc8() -> None:
+    out = md.markdown_to_terminal(TERMINAL_SOURCE)
+    assert "\x1b[1;36mTitle\x1b[0m" in out
+    assert "\x1b[1mbold\x1b[0m" in out
+    assert "\x1b]8;;https://example.com\x1b\\" in out
+    assert "\x1b[1;33m▎ Warning\x1b[0m" in out
+
+
+def test_markdown_to_terminal_never_emits_injected_escapes() -> None:
+    out = md.markdown_to_terminal("evil \x1b[31mred\x1b]8;;https://x\x07link\n", color=False)
+    assert "\x1b" not in out
+    assert "\uFFFD[31mred" in out
+
+
+def test_markdown_to_terminal_rejects_tiny_width() -> None:
+    with pytest.raises(ValueError, match="width"):
+        md.markdown_to_terminal("# x\n", width=10)
 
 
 # ═══ · table data conversion ═════════════════════════════════════════════════════════════════════════════

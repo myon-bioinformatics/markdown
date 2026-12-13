@@ -1,5 +1,5 @@
 # markdown.py
-# metadata: __all__=128 | base_sha=99b6a174a883f60a9c3ed01164a81fd7bd26ff76 | updated_at=2026-09-27T09:40:47Z
+# metadata: __all__=129 | base_sha=99b6a174a883f60a9c3ed01164a81fd7bd26ff76 | updated_at=2026-09-27T09:40:47Z
 """Stdlib-only Markdown utility functions.
 
 This module is a single standard-library file; its optional CLI delegates to the same helpers.
@@ -89,6 +89,7 @@ __all__ = [
     "email_to_markdown",
     "markdown_to_email",
     "markdown_to_man",
+    "markdown_to_terminal",
     "markdown_to_slack_mrkdwn",
     "slack_mrkdwn_to_markdown",
     "chat_messages_to_markdown",
@@ -230,7 +231,9 @@ SUPPORTED = {
         "installed distribution metadata -> package reference",
         "system formats: calendar month -> table, platform/interpreter facts -> table "
         "(no host/user identity), RFC 5322 email <-> Markdown (multipart/alternative; "
-        "never sent, attachments listed not decoded), Markdown -> man(7) troff (request-injection safe)",
+        "never sent, attachments listed not decoded), Markdown -> man(7) troff (request-injection safe), "
+        "Markdown -> rich terminal (ANSI SGR + OSC 8 links + box-drawing tables, "
+        "escape-injection safe, color=False for pipes)",
         "dialects: Markdown <-> Slack mrkdwn / Org-mode / MediaWiki / Jira wiki on the markdown lite "
         "subset (headings, lines, fences, nested lists, quotes, rules, bold/italic/strike/code/links); "
         "LLM chat messages <-> ## Role sections (string content, known roles, ambiguity rejected)",
@@ -7145,6 +7148,173 @@ def markdown_to_man(
             out.append(_man_line(_man_inline(_lite_inline(block[1]))))
     if in_quote:
         out.append(".RE")
+    return "\n".join(out) + "\n"
+
+
+# === SECTION: terminal ===
+# Rich Markdown for the terminal: the same lite model the man/dialect
+# writers use, rendered with ANSI SGR + OSC 8 hyperlinks + box drawing.
+# Semantics stay in the Markdown/TOON source; this is one renderer next
+# to markdown_to_html (rich HTML <-> rich terminal).
+
+_TERMINAL_HEADING_SGR = ("1;36", "1;34", "1", "1", "2", "2")
+_TERMINAL_ALERT_SGR = {
+    "NOTE": "34", "TIP": "32", "IMPORTANT": "35",
+    "WARNING": "33", "CAUTION": "31",
+}
+
+
+def _terminal_clean(text: str) -> str:
+    """Strip control characters so source text cannot inject escapes."""
+    return "".join(
+        ch if ch == "\t" or (ord(ch) >= 32 and ord(ch) != 127) else "\uFFFD"
+        for ch in text
+    )
+
+
+def _terminal_sgr(text: str, code: str, color: bool) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m" if color and text else text
+
+
+def _terminal_inline(tokens: list[tuple[Any, ...]], color: bool) -> str:
+    parts: list[str] = []
+    for token in tokens:
+        kind = token[0]
+        if kind == "text":
+            parts.append(_terminal_clean(token[1]))
+        elif kind == "code":
+            parts.append(_terminal_sgr(_terminal_clean(token[1]), "33", color))
+        elif kind == "bold":
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color), "1", color))
+        elif kind == "italic":
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color), "3", color))
+        elif kind == "strike":
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color), "9", color))
+        elif kind == "link":
+            label = _terminal_inline(token[1], color)
+            url = _terminal_clean(token[2])
+            if color:
+                label = f"\x1b]8;;{url}\x1b\\{_terminal_sgr(label, '4;34', True)}\x1b]8;;\x1b\\"
+            parts.append(label if _lite_plain(token[1]) == token[2] else f"{label} <{url}>")
+        elif kind == "image":
+            alt = _terminal_clean(token[1])
+            parts.append(f"[🖼 {alt}]" if alt else "[🖼]")
+    return "".join(parts)
+
+
+def _terminal_table(rows: list[list[str]], aligns: list[str], color: bool) -> list[str]:
+    """Box-drawing table; cell widths use the shared display-width rule."""
+    columns = max(len(row) for row in rows)
+    rows = [row + [""] * (columns - len(row)) for row in rows]
+    plain = [[_lite_plain(_lite_inline(cell)) for cell in row] for row in rows]
+    widths = [max(_display_width(plain[r][c]) for r in range(len(rows))) for c in range(columns)]
+
+    def line(cells: list[str], plain_cells: list[str], header: bool) -> str:
+        rendered = []
+        for c, cell in enumerate(cells):
+            text = _terminal_inline(_lite_inline(cell), color)
+            if header:
+                text = _terminal_sgr(text, "1", color)
+            gap = widths[c] - _display_width(plain_cells[c])
+            align = aligns[c] if c < len(aligns) else ""
+            if align == "right":
+                rendered.append(" " * gap + text)
+            elif align == "center":
+                rendered.append(" " * (gap // 2) + text + " " * (gap - gap // 2))
+            else:
+                rendered.append(text + " " * gap)
+        return "│ " + " │ ".join(rendered) + " │"
+
+    def rule(left: str, mid: str, right: str) -> str:
+        return left + mid.join("─" * (w + 2) for w in widths) + right
+
+    out = [rule("┌", "┬", "┐"), line(rows[0], plain[0], True), rule("├", "┼", "┤")]
+    out.extend(line(rows[r], plain[r], False) for r in range(1, len(rows)))
+    out.append(rule("└", "┴", "┘"))
+    return out
+
+
+def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80) -> str:
+    """Render the Markdown lite subset for a rich terminal (one-way).
+
+    The terminal counterpart of ``markdown_to_html``: headings get ANSI
+    colour/weight (H1/H2 also a rule line), bold/italic/strike/code map
+    to SGR attributes, links become OSC 8 hyperlinks (label plus
+    ``<url>`` when they differ), task items become ☐/☑, quotes get a
+    ``│`` bar, GitHub alerts (``> [!NOTE]`` etc.) get a coloured label,
+    fenced code is indented under a dim language tag, and GFM pipe
+    tables become box-drawing tables aligned by display width (CJK and
+    emoji aware). ``color=False`` emits the same layout with no escape
+    sequences, for pipes and logs. Control characters in the source are
+    replaced with U+FFFD, so Markdown text can never inject terminal
+    escapes. Figures (TOON/math/Mermaid fences), footnotes, details
+    containers, and raw HTML stay literal source text for now.
+    """
+    if width < 20:
+        raise ValueError("markdown_to_terminal width must be at least 20")
+    blocks = _lite_blocks(content)
+    out: list[str] = []
+    numberer = _MarkdownListNumberer()
+    index = 0
+    while index < len(blocks):
+        block = blocks[index]
+        kind = block[0]
+        if kind not in {"list", "blank"}:
+            numberer.reset()
+        if kind == "blank":
+            out.append("")
+        elif kind == "heading":
+            level, text = block[1], block[2]
+            rendered = _terminal_inline(_lite_inline(text), color)
+            out.append(_terminal_sgr(rendered, _TERMINAL_HEADING_SGR[level - 1], color))
+            if level <= 2:
+                rule_char = "═" if level == 1 else "─"
+                out.append(_terminal_sgr(rule_char * min(width, max(4, _display_width(_lite_plain(_lite_inline(text))))), "2", color))
+        elif kind == "code":
+            lang, body = block[1], block[2]
+            if lang:
+                out.append(_terminal_sgr(f"┌─ {lang}", "2", color))
+            out.extend("│ " + _terminal_clean(line) for line in body.split("\n"))
+            if lang:
+                out.append(_terminal_sgr("└─", "2", color))
+        elif kind == "list":
+            ordered, depth, text = block[1], block[2], block[3]
+            task = _TASK_ITEM_RE.match(text)
+            if task and not ordered:
+                marker = "☑" if task.group(1) in "xX" else "☐"
+                text = task.group(2) or ""
+            elif ordered:
+                marker = f"{numberer.count(depth, True)}."
+            else:
+                marker = "•"
+            out.append("  " * depth + marker + " " + _terminal_inline(_lite_inline(text), color))
+        elif kind == "quote":
+            alert = re.match(r"^\[!([A-Za-z]+)\][+-]?[ \t]*(.*)$", block[1].strip())
+            if alert:
+                label = alert.group(2).strip() or alert.group(1).title()
+                sgr = _TERMINAL_ALERT_SGR.get(alert.group(1).upper(), "34")
+                out.append(_terminal_sgr(f"▎ {label}", f"1;{sgr}", color))
+            else:
+                out.append("│ " + _terminal_inline(_lite_inline(block[1]), color))
+        elif kind == "hr":
+            out.append(_terminal_sgr("─" * width, "2", color))
+        else:
+            lines = [block[1]]
+            while index + 1 < len(blocks) and blocks[index + 1][0] == "para":
+                lines.append(blocks[index + 1][1])
+                index += 1
+            if len(lines) >= 2 and _is_table_start(lines, 0):
+                rows = [_split_table_row(lines[0])]
+                aligns = _table_alignments(lines[1])
+                rows.extend(_split_table_row(line) for line in lines[2:] if _looks_like_table_row(line))
+                out.extend(_terminal_table(rows, aligns, color))
+                rest = [line for line in lines[2:] if not _looks_like_table_row(line)]
+                out.extend(_terminal_inline(_lite_inline(line), color) for line in rest)
+            else:
+                out.extend(_terminal_inline(_lite_inline(line), color) for line in lines)
+        index += 1
+    while out and not out[-1]:
+        out.pop()
     return "\n".join(out) + "\n"
 
 

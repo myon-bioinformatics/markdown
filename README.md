@@ -355,7 +355,12 @@ states its contract.
 - System formats: `calendar_to_markdown`, `platform_to_markdown`,
   `email_to_markdown` / `markdown_to_email` (header injection is rejected), and
   the one-way `markdown_to_man` (troff requests cannot be injected from text or
-  `.TH` fields).
+  `.TH` fields), and `markdown_to_terminal` — the rich-terminal counterpart of
+  `markdown_to_html` (ANSI SGR, OSC 8 links, box-drawing tables aligned by
+  display width; source text cannot inject escapes; `color=False` for pipes).
+  Same source, two renderers: semantics in the Markdown/TOON, presentation in
+  the renderer. Not yet in the terminal renderer: TOON/math/Mermaid figures
+  (shown as source), footnotes, `:::details`, and raw HTML.
 - Directory trees: `markdown_to_directory_tree` / `directory_tree_to_markdown`,
   `tree_text_to_markdown` / `markdown_to_tree_text`, `directory_to_markdown`,
   and `scaffold_from_markdown`. Listings accept any name the tree format can
