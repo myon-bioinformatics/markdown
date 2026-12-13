@@ -162,3 +162,7 @@ def test_property_marks_only_add_balanced_tags_and_removing_them_gives_the_defau
 def test_table_alignment_passes_through_with_inline_marks():
     shown = im("| a |\n|:-:|\n| ==x== |\n", table_alignment=True)
     assert '<td style="text-align:center"><mark>x</mark></td>' in shown
+
+
+def test_bracketed_spans_passes_through_with_inline_marks():
+    assert im('[==x==]{.info}\n', bracketed_spans=True) == '<p><span class="md-tone md-tone-info"><mark>x</mark></span></p>\n'
