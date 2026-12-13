@@ -154,3 +154,15 @@ def test_table_alignment_passes_through_with_ruby():
 
 def test_bracketed_spans_passes_through_with_ruby():
     assert rb('[{漢字|かんじ}]{.info}\n', bracketed_spans=True) == '<p><span class="md-tone md-tone-info"><ruby>漢字<rt>かんじ</rt></ruby></span></p>\n'
+
+
+def test_inline_marks_passes_through_with_ruby():
+    assert rb('=={漢字|かんじ}==\n', inline_marks=True) == '<p><mark><ruby>漢字<rt>かんじ</rt></ruby></mark></p>\n'
+
+
+def test_abbreviations_passes_through_with_ruby():
+    assert rb('*[HTML]: HyperText\n\nHTML {漢字|かんじ}\n', abbreviations=True) == '<p><abbr title="HyperText">HTML</abbr> <ruby>漢字<rt>かんじ</rt></ruby></p>\n'
+
+
+def test_image_figures_passes_through_with_ruby():
+    assert rb('![a](i.png "cap")\n\n{漢字|かんじ}\n', image_figures=True) == '<figure><img src="i.png" alt="a" title="cap" /><figcaption>cap</figcaption></figure>\n<p><ruby>漢字<rt>かんじ</rt></ruby></p>\n'

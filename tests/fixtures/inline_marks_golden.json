@@ -1,0 +1,49 @@
+{
+ "cases": {
+  "alert": {
+   "sha256": "5cf583c29236ddc965b60c452cf1d56ce9efa3a7a46ced4fc42e11ba719da767",
+   "source": "> [!TIP]\n> ++Esc++ で閉じる\n"
+  },
+  "all-marks": {
+   "sha256": "1d985d140bf757948b23c4b76d28594a5fc2900f6de803a1fb495d7b36ac8f8b",
+   "source": "++Ctrl+S++ ==x== x^2^ H~2~O ~~s~~\n"
+  },
+  "code": {
+   "sha256": "7582588cad8f9ed78bf6641b83900f650453353ef6c4e9e5d9c842a0f41a6b73",
+   "source": "`x^2^ ==m== ++k++ H~2~O`\n"
+  },
+  "escape": {
+   "sha256": "6277262c334daa06fa3d4954c8e91a62cef4a774c6be970a4f166c00cb2e28ed",
+   "source": "==<img src=x onerror=alert(1)>== x^<b>^\n"
+  },
+  "fenced": {
+   "sha256": "e0a397815c76387402208800687eeedd3f99e4460a676293960217245693667a",
+   "source": "```\n++k++ ==m==\n```\n"
+  },
+  "footnotes": {
+   "sha256": "6cb93d2eb6b10b3b0bba1ba6a4bbe8beb03ed617c6c9e2bacd1968b225466854",
+   "source": "x[^1] [^1][^2] and [^2]\n\n[^1]: n^2^\n"
+  },
+  "heading": {
+   "sha256": "3de279630bc8e59ad683e88d5d3d369c07961f1d761e0a7eaa29ce3df8fe587e",
+   "source": "# H~2~O と ==注目==\n"
+  },
+  "near-misses": {
+   "sha256": "722bab78519e6fbedf79f3d840083b57f518b06600bc810fa46638ff8a260f3d",
+   "source": "C++ and C++ a == b == c ===x=== +++x+++ ~a ~ b~ ^a b^ == x== ++ a++\n"
+  },
+  "nested": {
+   "sha256": "25e09f1889737fb47ae32511d7734c3a7d6a2f7a04b6ef48cdd2e1688aacafbe",
+   "source": "**==太字の強調==** ==**b**== *H~2~O*\n"
+  },
+  "table": {
+   "sha256": "a27707c7e04c2b0602af677ecf32f5614976716e9dc9728a9162f25978e1c8ac",
+   "source": "| キー | 値 |\n| --- | --- |\n| ++Ctrl+C++ | 10^3^ |\n"
+  },
+  "unclosed": {
+   "sha256": "15b01db965b9f71993c9b03aaab6cbdef9951c4eba4b3ee93c45f7438b37065d",
+   "source": "++Ctrl ==mark x^2 H~2O\n"
+  }
+ },
+ "origin_main": "88dc950491fd2923275e0947f1cb15de83b87bac"
+}
