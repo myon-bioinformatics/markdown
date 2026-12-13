@@ -139,3 +139,7 @@ def test_property_each_figure_replaces_exactly_one_paragraph_with_the_same_img()
 def test_table_alignment_passes_through_with_image_figures():
     shown = fig("| a |\n|:-:|\n| x |\n\n" + SOURCE, table_alignment=True)
     assert '<th style="text-align:center">a</th>' in shown and shown.endswith(FIGURE)
+
+
+def test_bracketed_spans_passes_through_with_image_figures():
+    assert fig('![a](i.png "cap")\n\n[x]{.info}\n', bracketed_spans=True) == '<figure><img src="i.png" alt="a" title="cap" /><figcaption>cap</figcaption></figure>\n<p><span class="md-tone md-tone-info">x</span></p>\n'
