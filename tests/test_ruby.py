@@ -145,3 +145,8 @@ def test_property_removing_ruby_markup_gives_the_default_text_back():
         back = re.sub(r"<ruby>([^<]*)<rt>([^<]*)</rt></ruby>", r"{\1|\2}", shown)
         assert back == default, repr(source)
     assert seen["changed"] > 100 and seen["same"] > 100, seen
+
+
+def test_table_alignment_passes_through_with_ruby():
+    shown = rb("| a |\n|:-:|\n| x |\n\n{漢|かん}\n", table_alignment=True)
+    assert '<th style="text-align:center">a</th>' in shown and "<ruby>漢<rt>かん</rt></ruby>" in shown
