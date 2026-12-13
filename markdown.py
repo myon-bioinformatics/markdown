@@ -5367,13 +5367,25 @@ def _consume_blockquote(
 
 
 _DEFINITION_LISTS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_definition_lists", default=False)
+_IMAGE_FIGURES: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_image_figures", default=False)
+
+
+def _image_figure_html(para: list[str]) -> str | None:
+    """``<figure>`` for a one-line paragraph that is exactly one titled inline image with a safe URL, else None."""
+    match = _INLINE_IMAGE_RE.fullmatch(para[0].strip()) if len(para) == 1 else None
+    if match is None or not match.group(3):
+        return None
+    image = markdown_image_to_html(match.group(0))
+    if not image.startswith("<img "):
+        return None
+    return f"<figure>{image}<figcaption>{_escape_html_text(match.group(3))}</figcaption></figure>"
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 
 
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False) -> str:
+                     definition_lists: bool = False, image_figures: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5390,6 +5402,17 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       or nested blocks. A ``: text`` line with no term above it stays a
       paragraph. The option also applies inside alert bodies and to the
       Markdown runs of ``raw_html=True``; it does not change headings or ids.
+    - ``image_figures=True``: a paragraph that is a single line holding exactly
+      one inline image with a title, ``![alt](src "caption")``, and nothing else
+      (surrounding spaces aside), becomes
+      ``<figure><img src alt title /><figcaption>caption</figcaption></figure>``.
+      The ``<img>`` is the same tag as before (the title attribute stays), and
+      the caption is the title as escaped plain text. An image without a
+      title, with other text or a second image beside it, inside a link, a
+      reference image ``![alt][ref]``, or one whose URL is refused stays in its
+      ``<p>`` as before. List items, table cells, headings and quotes are not
+      paragraphs and are unchanged. The option also applies inside alert
+      bodies and to the Markdown runs of ``raw_html=True``.
     - ``raw_html=True``: block-level HTML passes through as written (CommonMark
       HTML blocks: ``<script>`` / ``<style>`` / ``<pre>`` / ``<textarea>`` up to
       their closing tag, other block tags such as ``<div>`` / ``<p>`` /
@@ -5510,6 +5533,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
+    if image_figures:
+        # One flag for the whole document, like definition_lists below.
+        token = _IMAGE_FIGURES.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists)
+        finally:
+            _IMAGE_FIGURES.reset(token)
     if definition_lists:
         # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
         token = _DEFINITION_LISTS.set(True)
@@ -5829,6 +5861,10 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         while i < len(lines) and not paragraph_interrupt(i):
             para.append(lines[i])
             i += 1
+        figure = _image_figure_html(para) if _IMAGE_FIGURES.get() else None
+        if figure is not None:
+            out.append(figure)
+            continue
         rendered_para: list[str] = []
         for index, raw in enumerate(para):
             rendered_para.append(render_inline(raw.strip()))

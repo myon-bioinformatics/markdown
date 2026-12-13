@@ -1,0 +1,57 @@
+{
+ "cases": {
+  "alert": {
+   "sha256": "fe0f5191f57647822628f4216a3fefbc206f8eb927237dec8463c60f30d9f677",
+   "source": "> [!NOTE]\n> ![a](a.png \"c\")\n"
+  },
+  "escape": {
+   "sha256": "6ec137c474f0e4233319646b5dfa7b0c2f77a78813a6868cdd39eb7e2dee448f",
+   "source": "![<img src=x onerror=alert(1)>](a.png \"<img src=x onerror=alert(1)>\")\n"
+  },
+  "japanese": {
+   "sha256": "39500b638343dfe91a1ff04f08f20979d44db048b648f86599ee3becb23df6e3",
+   "source": "  ![図](a.png \"説明 <b>\")  \n"
+  },
+  "linked": {
+   "sha256": "20389bbdf0c490abeb743dabe613ce67f9fc464d3802528dbd2e5d021fabaa40",
+   "source": "[![a](a.png \"c\")](https://e.com)\n"
+  },
+  "list": {
+   "sha256": "1f90ce5aa82fda7906be2ff3e78129e072a08ce41ab0b97232c3760ec3bbbab2",
+   "source": "- ![a](a.png \"c\")\n"
+  },
+  "multiline": {
+   "sha256": "d40a349552ed9d21416e2ee59fa7caa7719a19e507ef6b923ab3a618fafecbfc",
+   "source": "![a](a.png \"c\")\nmore\n"
+  },
+  "qiita": {
+   "sha256": "cf6d5ff9cb082a0d595a6149c85f3d2dd688e7c7cf975e95d52efc225ab15442",
+   "source": ":::note\n![a](a.png \"c\")\n:::\n"
+  },
+  "reference": {
+   "sha256": "12e8acaaa516a83e3681fad308db08ce959437f83bdfd3a04547de5f7d1a7501",
+   "source": "![a][r]\n\n[r]: a.png \"c\"\n"
+  },
+  "titled": {
+   "sha256": "c8837352585ef0300834383849fe0fa7bce6ee9839e715d507a241260d657da8",
+   "source": "![alt](a.png \"cap\")\n"
+  },
+  "two": {
+   "sha256": "faa6d509f532926b9871ce56a35479815cbaa061649e77c3765d47c9392c0b58",
+   "source": "![a](a.png \"c\") ![b](b.png \"d\")\n"
+  },
+  "unsafe": {
+   "sha256": "149ae105a96d44c14654e945a8a3fa6cddd1439e2e169c060158802fee623c4b",
+   "source": "![a](javascript:x \"c\")\n"
+  },
+  "untitled": {
+   "sha256": "c76e53403f2747ab8184705144bf5b7553c8b78400db172cbb75b6c5598581e0",
+   "source": "![a](a.png)\n"
+  },
+  "with-text": {
+   "sha256": "69887cf9e88d3157daf2828e2003dc2e31f573f2df3277a7bcbb033b1e67124c",
+   "source": "![a](a.png \"c\") x\n"
+  }
+ },
+ "origin_main": "88dc950491fd2923275e0947f1cb15de83b87bac"
+}
