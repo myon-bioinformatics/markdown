@@ -1438,7 +1438,10 @@ def test_markdown_to_terminal_refuses_bad_fence_renderers() -> None:
     with pytest.raises(ValueError):
         md.markdown_to_terminal("x\n", fence_renderers={"toon": "not callable"})
     with pytest.raises(ValueError):
-        md.markdown_to_terminal("```toon\nx\n```\n", fence_renderers={"toon": lambda body: None})
+        md.markdown_to_terminal("```toon\nx\n```\n", fence_renderers={"toon": lambda body: b"bytes"})
+    # None: the owner has no text form for this fence, so it stays source.
+    declined = md.markdown_to_terminal("```toon\nchart: 1\n```\n", color=False, fence_renderers={"toon": lambda body: None})
+    assert "┌─ toon" in declined and "│ chart: 1" in declined
     with pytest.raises(RuntimeError):
         md.markdown_to_terminal("```toon\nx\n```\n",
                                 fence_renderers={"toon": lambda body: (_ for _ in ()).throw(RuntimeError("owner"))})

@@ -7357,8 +7357,10 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
     ascii_artist's ``figure_fence_renderer("ansi")`` for ``ascii-figure``
     or a :func:`toon_fence_renderer` whose callbacks draw text. Figures
     are drawn by their owners, not here. A renderer wins over the
-    built-in math approximation, its exceptions propagate, and a fence
-    with no renderer stays literal source text, as does raw HTML.
+    built-in math approximation and its exceptions propagate. A renderer
+    returns ``None`` for a fence its owner has no text form for (a chart,
+    say), and that fence, like one with no renderer, stays literal
+    source text, as does raw HTML.
     """
     if width < 20:
         raise ValueError("markdown_to_terminal width must be at least 20")
@@ -7428,10 +7430,10 @@ def _terminal_render(
                 out.append(_terminal_sgr(rule_char * min(width, max(4, _display_width(plain))), "2", color))
         elif kind == "code":
             lang, body = block[1], block[2]
-            if lang in renderers:
-                drawn = renderers[lang](body)
+            drawn = renderers[lang](body) if lang in renderers else None
+            if drawn is not None:
                 if not isinstance(drawn, str):
-                    raise ValueError("terminal fence renderers must return text")
+                    raise ValueError("terminal fence renderers must return text or None")
                 out.extend(drawn.rstrip("\n").split("\n"))
                 index += 1
                 continue

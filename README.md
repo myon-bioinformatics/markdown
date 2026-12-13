@@ -363,7 +363,7 @@ states its contract.
   the same hook as `markdown_to_html`: pass, for example, ascii_artist's
   `figure_fence_renderer("ansi")` for `ascii-figure` fences, or a
   `toon_fence_renderer` whose callbacks return text, and the terminal shows
-  what the owner drew; a fence with no renderer stays source. Footnotes
+  what the owner drew; a renderer returns `None` for a fence its owner has no text form for, and such a fence, like one with no renderer, stays source. Footnotes
   are numbered in reference order and collected at the end, `:::details`
   becomes a `▸ summary` line with an indented body, and inline/display
   math plus `latex`/`mathml` fences get a plain-text approximation. Not
