@@ -1,0 +1,61 @@
+{
+ "cases": {
+  "aligned-long": {
+   "sha256": "a22fc33b89266a47dff85ed5ae15cce2434e75e3bc61f3074f7a99b59e3d9ff7",
+   "source": "| a | b |\n|:---|---:|\n| 1 | 2 |\n"
+  },
+  "aligned-short": {
+   "sha256": "bd5ea84473affdbd299433584e146622e02646f5caf3ea88c139e5a560c0d7dd",
+   "source": "| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |\n"
+  },
+  "bad-cell": {
+   "sha256": "d950e026ec2f366ee798fda07ab8776aa24cf50a2758b399adccea9acddaf798",
+   "source": "| a |\n|:-x|\n| 1 |\n"
+  },
+  "colon-only": {
+   "sha256": "68274c889d251f15633ce8fcf91f5ec8155e48d107c8c681f6f851e952ea37e2",
+   "source": "| a |\n| : |\n"
+  },
+  "fenced": {
+   "sha256": "180775a65eb2a3122e3dc797e8cd6ebf2d5c86b4fe985e1465581f7cb4c236eb",
+   "source": "```\n| a |\n|:-:|\n```\n"
+  },
+  "heading-ids": {
+   "sha256": "014843fa1989d05872c68bb34e042423e5c3a9c7b1e55708eb38932528c3ffc5",
+   "source": "# T\n\n| a |\n|:-:|\n| 1 |\n\n## U\n"
+  },
+  "in-alert": {
+   "sha256": "c42e5afd26d132781702b4c1bf07a4efdbaa9098190e6874039e79dfd1ae72aa",
+   "source": "> [!NOTE]\n> | a | b |\n> |:-:|--:|\n> | x | y |\n"
+  },
+  "in-details": {
+   "sha256": "5339e0f20f52a4e52d86004a4754816c9f98a3f0c2db82c47a6e2bca5dd030e2",
+   "source": ":::details S\n| a |\n|:-:|\n| x |\n:::\n"
+  },
+  "in-qiita": {
+   "sha256": "302957ea958921c52b4fa000a9bc43e91ba50c982e867b456e955e02238bc3f6",
+   "source": ":::note\n| a |\n|:-:|\n| x |\n:::\n"
+  },
+  "list-then-table": {
+   "sha256": "b7af5dce2e4e23540ec086387607cc8d599ce08c3479e123c039d8844af19f8a",
+   "source": "- x\n| a |\n|-:|\n"
+  },
+  "para-then-table": {
+   "sha256": "4a1d501398bc9061ddc8b4b56083a7e45df3aa241d69aac561b4c04440175432",
+   "source": "para\n| a | b |\n|:-|-:|\n| 1 | 2 |\n"
+  },
+  "plain-table": {
+   "sha256": "a22fc33b89266a47dff85ed5ae15cce2434e75e3bc61f3074f7a99b59e3d9ff7",
+   "source": "| a | b |\n| --- | --- |\n| 1 | 2 |\n"
+  },
+  "single-dash": {
+   "sha256": "d4ff387d21ddffbef27c140a274cef18ac5bfdaa240b713eab332653e09cfb13",
+   "source": "| a | b |\n| - | - |\n| 1 | 2 |\n"
+  },
+  "wide-japanese": {
+   "sha256": "ceca536712926c8bac857c8e347a8b464ca8051c505a5dc1a3b5a0fe52250e4f",
+   "source": "| 項目 | 説明 | 値 |\n|:--|:--|--:|\n| **太字** | `code|x` と <img src=x onerror=alert(1)> | 1,234 |\n"
+  }
+ },
+ "origin_main": "88dc950491fd2923275e0947f1cb15de83b87bac"
+}

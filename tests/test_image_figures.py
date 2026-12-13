@@ -134,3 +134,8 @@ def test_property_each_figure_replaces_exactly_one_paragraph_with_the_same_img()
         back = re.sub(r"<figure>(<img [^>]*/>)<figcaption>[^<]*</figcaption></figure>", r"<p>\1</p>", shown)
         assert back == default, repr(source)
     assert seen["changed"] > 100 and seen["same"] > 100, seen
+
+
+def test_table_alignment_passes_through_with_image_figures():
+    shown = fig("| a |\n|:-:|\n| x |\n\n" + SOURCE, table_alignment=True)
+    assert '<th style="text-align:center">a</th>' in shown and shown.endswith(FIGURE)

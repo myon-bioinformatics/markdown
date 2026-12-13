@@ -174,3 +174,8 @@ def test_property_numbers_run_from_one_without_gaps_and_only_caption_documents_c
             assert numbers == list(range(1, len(numbers) + 1)), repr(source)
         assert shown.count("<figure>") == shown.count("</figure>"), repr(source)
     assert seen["changed"] > 30 and seen["same"] > 100, seen
+
+
+def test_table_alignment_passes_through_with_captions():
+    shown = cap("| a |\n|:-:|\n| 1 |\nTable: x\n", table_alignment=True)
+    assert shown.startswith("<table>\n<caption>表1\u3000x</caption>\n<thead>\n<tr><th style=\"text-align:center\">a</th>")
