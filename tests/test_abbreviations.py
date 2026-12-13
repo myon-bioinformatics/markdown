@@ -175,3 +175,7 @@ def test_table_alignment_passes_through_with_abbreviations():
 
 def test_bracketed_spans_passes_through_with_abbreviations():
     assert ab('*[HTML]: HyperText\n\n[HTML]{.info}\n', bracketed_spans=True) == '<p><span class="md-tone md-tone-info"><abbr title="HyperText">HTML</abbr></span></p>\n'
+
+
+def test_inline_marks_passes_through_with_abbreviations():
+    assert ab('*[HTML]: HyperText\n\n==HTML== and ++HTML++\n', inline_marks=True) == '<p><mark><abbr title="HyperText">HTML</abbr></mark> and <kbd><abbr title="HyperText">HTML</abbr></kbd></p>\n'
