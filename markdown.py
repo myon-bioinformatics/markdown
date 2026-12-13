@@ -237,7 +237,9 @@ SUPPORTED = {
         "Markdown -> rich terminal (ANSI SGR + OSC 8 links + box-drawing tables, "
         "escape-injection safe, color=False for pipes; TOON figures via "
         "figure_frames frames rendered as box-character コマ, same frames to "
-        "semantic HTML via frames_to_html)",
+        "semantic HTML via frames_to_html; footnotes collected at the end, "
+        ":::details as ▸ summary + indented body, inline/display math and "
+        "math/multi-series figures as plain-text approximations)",
         "dialects: Markdown <-> Slack mrkdwn / Org-mode / MediaWiki / Jira wiki on the markdown lite "
         "subset (headings, lines, fences, nested lists, quotes, rules, bold/italic/strike/code/links); "
         "LLM chat messages <-> ## Role sections (string content, known roles, ambiguity rejected)",
@@ -7180,22 +7182,85 @@ def _terminal_sgr(text: str, code: str, color: bool) -> str:
     return f"\x1b[{code}m{text}\x1b[0m" if color and text else text
 
 
-def _terminal_inline(tokens: list[tuple[Any, ...]], color: bool) -> str:
+_TERMINAL_FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]]+)\]")
+_TERMINAL_MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$([^$\n]+)\$")
+_TERMINAL_TEX_SYMBOLS = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε",
+    "theta": "θ", "lambda": "λ", "mu": "μ", "pi": "π", "sigma": "σ",
+    "tau": "τ", "phi": "φ", "omega": "ω", "infty": "∞", "pm": "±",
+    "mp": "∓", "times": "×", "cdot": "·", "div": "÷", "le": "≤",
+    "ge": "≥", "ne": "≠", "approx": "≈", "equiv": "≡", "to": "→",
+    "rightarrow": "→", "leftarrow": "←", "Rightarrow": "⇒", "in": "∈",
+    "subset": "⊂", "cup": "∪", "cap": "∩", "emptyset": "∅",
+    "sum": "∑", "prod": "∏", "int": "∫", "partial": "∂", "nabla": "∇",
+    "qquad": "  ", "quad": " ", "displaystyle": "",
+}
+
+
+def _terminal_math_text(tex: str) -> str:
+    """Plain-text approximation of a TeX fragment (symbols, frac, sqrt)."""
+    text = tex.strip()
+    for _ in range(8):  # nested frac/sqrt settle in a few passes
+        new = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", text)
+        new = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", new)
+        if new == text:
+            break
+        text = new
+    text = re.sub(
+        r"\\([A-Za-z]+)",
+        lambda m: _TERMINAL_TEX_SYMBOLS.get(m.group(1), m.group(1)),
+        text,
+    )
+    return text.replace("{", "").replace("}", "")
+
+
+def _terminal_text(text: str, footnotes: dict[str, Any] | None) -> str:
+    """Clean one text token; number footnote refs, approximate inline math."""
+    text = _terminal_clean(text)
+
+    def math_repl(match: re.Match[str]) -> str:
+        body = match.group(1) if match.group(1) is not None else match.group(2)
+        if match.group(1) is None and not re.search(r"[\\^_]", body):
+            return match.group(0)  # a price like $5 and $10 is not math
+        return _terminal_math_text(body)
+
+    text = _TERMINAL_MATH_RE.sub(math_repl, text)
+    text = re.sub(r"\\[([](.+?)\\[)\]]",
+                  lambda m: _terminal_math_text(m.group(1)), text)
+    if footnotes is not None:
+        defs, order = footnotes["defs"], footnotes["order"]
+
+        def ref_repl(match: re.Match[str]) -> str:
+            ident = match.group(1)
+            if ident not in defs:
+                return match.group(0)  # undefined stays literal, as in HTML
+            if ident not in order:
+                order.append(ident)
+            return f"[{order.index(ident) + 1}]"
+
+        text = _TERMINAL_FOOTNOTE_REF_RE.sub(ref_repl, text)
+    return text
+
+
+def _terminal_inline(
+    tokens: list[tuple[Any, ...]], color: bool,
+    footnotes: dict[str, Any] | None = None,
+) -> str:
     parts: list[str] = []
     for token in tokens:
         kind = token[0]
         if kind == "text":
-            parts.append(_terminal_clean(token[1]))
+            parts.append(_terminal_text(token[1], footnotes))
         elif kind == "code":
             parts.append(_terminal_sgr(_terminal_clean(token[1]), "33", color))
         elif kind == "bold":
-            parts.append(_terminal_sgr(_terminal_inline(token[1], color), "1", color))
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color, footnotes), "1", color))
         elif kind == "italic":
-            parts.append(_terminal_sgr(_terminal_inline(token[1], color), "3", color))
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color, footnotes), "3", color))
         elif kind == "strike":
-            parts.append(_terminal_sgr(_terminal_inline(token[1], color), "9", color))
+            parts.append(_terminal_sgr(_terminal_inline(token[1], color, footnotes), "9", color))
         elif kind == "link":
-            label = _terminal_inline(token[1], color)
+            label = _terminal_inline(token[1], color, footnotes)
             url = _terminal_clean(token[2])
             if color:
                 label = f"\x1b]8;;{url}\x1b\\{_terminal_sgr(label, '4;34', True)}\x1b]8;;\x1b\\"
@@ -7206,17 +7271,23 @@ def _terminal_inline(tokens: list[tuple[Any, ...]], color: bool) -> str:
     return "".join(parts)
 
 
-def _terminal_table(rows: list[list[str]], aligns: list[str], color: bool) -> list[str]:
+def _terminal_table(
+    rows: list[list[str]], aligns: list[str], color: bool,
+    footnotes: dict[str, Any] | None = None,
+) -> list[str]:
     """Box-drawing table; cell widths use the shared display-width rule."""
     columns = max(len(row) for row in rows)
     rows = [row + [""] * (columns - len(row)) for row in rows]
-    plain = [[_lite_plain(_lite_inline(cell)) for cell in row] for row in rows]
+    # Render plain first (numbering footnote refs in cell order), then the
+    # coloured pass reuses the same numbers; widths measure the plain text.
+    plain = [[_terminal_inline(_lite_inline(cell), False, footnotes) for cell in row]
+             for row in rows]
     widths = [max(_display_width(plain[r][c]) for r in range(len(rows))) for c in range(columns)]
 
     def line(cells: list[str], plain_cells: list[str], header: bool) -> str:
         rendered = []
         for c, cell in enumerate(cells):
-            text = _terminal_inline(_lite_inline(cell), color)
+            text = _terminal_inline(_lite_inline(cell), color, footnotes)
             if header:
                 text = _terminal_sgr(text, "1", color)
             gap = widths[c] - _display_width(plain_cells[c])
@@ -7242,6 +7313,41 @@ def _frame_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+def _frame_number(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else str(value)
+
+
+def _math_expr_text(value: Any) -> str:
+    """Plain-text line for a decoded TOON ``math`` figure value.
+
+    ``{"frac": [x, 2]}`` -> ``(x)/(2)``; ``sqrt``/``sup``/``sub`` and a
+    few binary operators get their usual text forms, lists join with a
+    space, and unknown single-key nodes keep their name (``op(a, b)``)
+    so nothing is silently dropped. ``title`` is the frame title, not
+    part of the expression.
+    """
+    if isinstance(value, dict):
+        items = [(k, v) for k, v in value.items() if k != "title"]
+        if len(items) == 1:
+            op, arg = items[0]
+            args = arg if isinstance(arg, list) else [arg]
+            rendered = [_math_expr_text(a) for a in args]
+            if op == "frac" and len(rendered) == 2:
+                return f"({rendered[0]})/({rendered[1]})"
+            if op == "sqrt" and len(rendered) == 1:
+                return f"√({rendered[0]})"
+            if op in {"sup", "sub"} and len(rendered) == 2:
+                return rendered[0] + ("^" if op == "sup" else "_") + rendered[1]
+            if op in {"plus", "minus", "times", "div", "eq"} and len(rendered) == 2:
+                symbol = {"plus": "+", "minus": "−", "times": "×", "div": "÷", "eq": "="}[op]
+                return f"{rendered[0]} {symbol} {rendered[1]}"
+            return f"{op}({', '.join(rendered)})"
+        return " ".join(_math_expr_text(v) for _, v in items)
+    if isinstance(value, list):
+        return " ".join(_math_expr_text(v) for v in value)
+    return _frame_text(value)
+
+
 def figure_frames(kind: str, value: Any) -> list[dict[str, Any]]:
     """Reduce a decoded TOON figure to renderer-agnostic frames (コマ).
 
@@ -7254,8 +7360,11 @@ def figure_frames(kind: str, value: Any) -> list[dict[str, Any]]:
     repositories can render the same frames their own way. Supported
     kinds: ``terminal`` (one frame per moment), ``checklist`` (☐/◐/☑
     items), ``diagram`` (rows of cards plus ``source → target`` edges),
-    ``graph`` (node edges), ``grid`` (matrix rows as characters), and
-    ``panel`` (its figures' frames in order). Unknown kinds and
+    ``graph`` (node edges), ``grid`` (matrix rows as characters),
+    ``panel`` (its figures' frames in order), ``math`` (a plain-text
+    expression line: ``frac``/``sqrt``/``sup``/``sub`` and friends), and
+    ``multi-series`` (one summary line per series: point count and the
+    x/y ranges, nulls skipped). Unknown kinds and
     malformed values return ``[]`` so callers can fall back to showing
     the source. ``value`` is the already-decoded TOON input (see
     :func:`toon_fence_renderer` for the caller-supplied codec contract).
@@ -7327,6 +7436,30 @@ def figure_frames(kind: str, value: Any) -> list[dict[str, Any]]:
                  for row in value.get("matrix") or [] if isinstance(row, list)]
         if value.get("caption"):
             lines.append(_frame_text(value["caption"]))
+        return [{"kind": kind, "title": title, "label": "", "lines": lines}] if lines else []
+    if kind == "math":
+        expr = _math_expr_text(value)
+        return [{"kind": kind, "title": title, "label": "", "lines": [expr]}] if expr else []
+    if kind == "multi-series":
+        lines = []
+        axes = " / ".join(
+            _frame_text(value[key]) for key in ("x_title", "y_title") if value.get(key)
+        )
+        if axes:
+            lines.append(axes)
+        for series in value.get("series") or []:
+            if not isinstance(series, dict):
+                continue
+            name = _frame_text(series.get("name")) or "series"
+            xs = [v for v in series.get("x") or [] if isinstance(v, (int, float))]
+            ys = [v for v in series.get("y") or [] if isinstance(v, (int, float))]
+            points = max(len(series.get("x") or []), len(series.get("y") or []))
+            summary = f"{name}: {points}点"
+            if xs:
+                summary += f", x {_frame_number(min(xs))}–{_frame_number(max(xs))}"
+            if ys:
+                summary += f", y {_frame_number(min(ys))}–{_frame_number(max(ys))}"
+            lines.append(summary)
         return [{"kind": kind, "title": title, "label": "", "lines": lines}] if lines else []
     if kind == "panel":
         frames = []
@@ -7401,16 +7534,64 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80, t
     emoji aware). ``color=False`` emits the same layout with no escape
     sequences, for pipes and logs. Control characters in the source are
     replaced with U+FFFD, so Markdown text can never inject terminal
-    escapes. With a caller-supplied TOON codec (``toon=``, same contract
-    as :func:`toon_fence_renderer`), ``toon`` fences whose figure kind
-    :func:`figure_frames` supports (terminal/checklist/diagram/graph/
-    grid/panel) render as box-character frames (コマ); without a codec,
-    or for other kinds (math, multi-series, ...), the fence stays
-    literal source text, as do footnotes, details containers, and raw
-    HTML for now.
+    escapes. Footnotes follow the HTML contract: ``[^id]`` references
+    become ``[1]``-style numbers in first-reference order (undefined
+    ids stay literal, unused definitions are dropped) and the notes
+    are collected at the end. ``:::details`` containers become a
+    ``▸ summary`` line with the body indented (the HTML side keeps the
+    standard ``<details>``/``<summary>``). Inline/display math
+    (``$...$``, ``$$...$$``, ``\\(...\\)``) and ``latex``/``mathml``
+    fences get a plain-text approximation (TeX symbols, ``(a)/(b)``
+    fractions, ``√(...)``). With a caller-supplied TOON codec
+    (``toon=``, same contract as :func:`toon_fence_renderer`), ``toon``
+    fences whose figure kind :func:`figure_frames` supports
+    (terminal/checklist/diagram/graph/grid/panel/math/multi-series)
+    render as box-character frames (コマ); without a codec, or for
+    other kinds, the fence stays literal source text, as does raw HTML
+    for now.
     """
     if width < 20:
         raise ValueError("markdown_to_terminal width must be at least 20")
+    kept, defs = _collect_footnote_definitions(content.splitlines(), [])
+    footnotes: dict[str, Any] = {"defs": defs, "order": []}
+    out = _terminal_render("\n".join(kept), color, width, toon, footnotes)
+    order = footnotes["order"]
+    if order:
+        if out:
+            out.append("")
+        out.append(_terminal_sgr("─" * min(width, 40), "2", color))
+        index = 0
+        while index < len(order):  # a note may itself reference a note
+            ident = order[index]
+            note = _terminal_inline(_lite_inline(defs[ident]), color, footnotes)
+            out.append(f"[{index + 1}] {note}")
+            index += 1
+    return "\n".join(out) + "\n"
+
+
+def _terminal_block_source(block: tuple[Any, ...]) -> str:
+    """Rebuild lite-block Markdown source (for :::details recursion)."""
+    kind = block[0]
+    if kind == "blank":
+        return ""
+    if kind == "heading":
+        return "#" * block[1] + " " + block[2]
+    if kind == "code":
+        return f"```{block[1]}\n{block[2]}\n```"
+    if kind == "list":
+        marker = "1. " if block[1] else "- "
+        return "  " * block[2] + marker + block[3]
+    if kind == "quote":
+        return "> " + block[1]
+    if kind == "hr":
+        return "---"
+    return block[1]
+
+
+def _terminal_render(
+    content: str, color: bool, width: int, toon: Any,
+    footnotes: dict[str, Any],
+) -> list[str]:
     blocks = _lite_blocks(content)
     out: list[str] = []
     numberer = _MarkdownListNumberer()
@@ -7424,16 +7605,26 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80, t
             out.append("")
         elif kind == "heading":
             level, text = block[1], block[2]
-            rendered = _terminal_inline(_lite_inline(text), color)
+            rendered = _terminal_inline(_lite_inline(text), color, footnotes)
             out.append(_terminal_sgr(rendered, _TERMINAL_HEADING_SGR[level - 1], color))
             if level <= 2:
                 rule_char = "═" if level == 1 else "─"
-                out.append(_terminal_sgr(rule_char * min(width, max(4, _display_width(_lite_plain(_lite_inline(text))))), "2", color))
+                plain = re.sub(r"\x1b\[[0-9;]*m|\x1b\]8;;[^\x1b]*\x1b\\\\", "", rendered)
+                out.append(_terminal_sgr(rule_char * min(width, max(4, _display_width(plain))), "2", color))
         elif kind == "code":
             lang, body = block[1], block[2]
             frames = _terminal_toon_frames(body, toon) if lang == "toon" and toon is not None else []
             if frames:
                 out.extend(_terminal_frames(frames, color))
+                index += 1
+                continue
+            if lang in {"latex", "tex", "math"}:
+                out.append("    " + _terminal_clean(_terminal_math_text(" ".join(body.split()))))
+                index += 1
+                continue
+            if lang in {"mathml", "mml"}:
+                text = html_module.unescape(re.sub(r"<[^>]+>", "", body))
+                out.append("    " + _terminal_clean(" ".join(text.split())))
                 index += 1
                 continue
             if lang:
@@ -7451,7 +7642,7 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80, t
                 marker = f"{numberer.count(depth, True)}."
             else:
                 marker = "•"
-            out.append("  " * depth + marker + " " + _terminal_inline(_lite_inline(text), color))
+            out.append("  " * depth + marker + " " + _terminal_inline(_lite_inline(text), color, footnotes))
         elif kind == "quote":
             alert = re.match(r"^\[!([A-Za-z]+)\][+-]?[ \t]*(.*)$", block[1].strip())
             if alert:
@@ -7459,27 +7650,44 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80, t
                 sgr = _TERMINAL_ALERT_SGR.get(alert.group(1).upper(), "34")
                 out.append(_terminal_sgr(f"▎ {label}", f"1;{sgr}", color))
             else:
-                out.append("│ " + _terminal_inline(_lite_inline(block[1]), color))
+                out.append("│ " + _terminal_inline(_lite_inline(block[1]), color, footnotes))
         elif kind == "hr":
             out.append(_terminal_sgr("─" * width, "2", color))
+        elif kind == "para" and _details_open_summary(block[1]) is not None:
+            summary = _details_open_summary(block[1]) or "詳細"
+            inner: list[str] = []
+            index += 1
+            while index < len(blocks):
+                if blocks[index][0] == "para" and _COLON_CONTAINER_CLOSE_RE.match(blocks[index][1]):
+                    break
+                inner.append(_terminal_block_source(blocks[index]))
+                index += 1
+            label = _terminal_inline(_lite_inline(summary), color, footnotes)
+            out.append(_terminal_sgr(f"▸ {label}", "1", color))
+            body = _terminal_render("\n".join(inner), color, width, toon, footnotes)
+            out.extend("  " + line if line else "" for line in body)
         else:
             lines = [block[1]]
             while index + 1 < len(blocks) and blocks[index + 1][0] == "para":
                 lines.append(blocks[index + 1][1])
                 index += 1
-            if len(lines) >= 2 and _is_table_start(lines, 0):
+            joined = "\n".join(lines).strip()
+            if joined.startswith("$$") and joined.endswith("$$") and len(joined) > 4:
+                expr = _terminal_math_text(" ".join(joined[2:-2].split()))
+                out.append("    " + _terminal_clean(expr))
+            elif len(lines) >= 2 and _is_table_start(lines, 0):
                 rows = [_split_table_row(lines[0])]
                 aligns = _table_alignments(lines[1])
                 rows.extend(_split_table_row(line) for line in lines[2:] if _looks_like_table_row(line))
-                out.extend(_terminal_table(rows, aligns, color))
+                out.extend(_terminal_table(rows, aligns, color, footnotes))
                 rest = [line for line in lines[2:] if not _looks_like_table_row(line)]
-                out.extend(_terminal_inline(_lite_inline(line), color) for line in rest)
+                out.extend(_terminal_inline(_lite_inline(line), color, footnotes) for line in rest)
             else:
-                out.extend(_terminal_inline(_lite_inline(line), color) for line in lines)
+                out.extend(_terminal_inline(_lite_inline(line), color, footnotes) for line in lines)
         index += 1
     while out and not out[-1]:
         out.pop()
-    return "\n".join(out) + "\n"
+    return out
 
 
 # === SECTION: dialects ===

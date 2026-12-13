@@ -363,13 +363,16 @@ states its contract.
   render as frames (コマ): `figure_frames(kind, value)` reduces a decoded
   figure to JSON-able `{"kind", "title", "label", "lines"}` frames —
   `terminal` (one frame per moment), `checklist` (☐/◐/☑), `diagram`
-  (card rows + `source → target` edges), `graph`, `grid`, and `panel`
-  (its figures in order). The terminal draws frames with box characters;
-  `frames_to_html` emits the same frames as semantic
+  (card rows + `source → target` edges), `graph`, `grid`, `panel`
+  (its figures in order), `math` (a plain-text expression line), and
+  `multi-series` (one summary line per series). The terminal draws frames
+  with box characters; `frames_to_html` emits the same frames as semantic
   `<figure>`/`<figcaption>`/`<pre>` with no CSS/JS, so frames work on the
-  web too and other repositories can render them their own way. Not yet:
-  math/multi-series/Mermaid figures (shown as source), footnotes,
-  `:::details`, and raw HTML.
+  web too and other repositories can render them their own way. Footnotes
+  are numbered in reference order and collected at the end, `:::details`
+  becomes a `▸ summary` line with an indented body, and inline/display
+  math plus `latex`/`mathml` fences get a plain-text approximation. Not
+  yet: Mermaid figures (shown as source) and raw HTML.
 - Directory trees: `markdown_to_directory_tree` / `directory_tree_to_markdown`,
   `tree_text_to_markdown` / `markdown_to_tree_text`, `directory_to_markdown`,
   and `scaffold_from_markdown`. Listings accept any name the tree format can

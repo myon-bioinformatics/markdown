@@ -1415,7 +1415,8 @@ def test_figure_frames_terminal_is_json_able() -> None:
         "label": "⏱️ 0分", "lines": ["🟦🟦⬜  待ち 2人", "受付 → 窓口"],
     }
     assert len(frames) == 2
-    assert md.figure_frames("math", {"frac": ["x", 2]}) == []
+    assert md.figure_frames("math", {"frac": ["x", 2]})[0]["lines"] == ["(x)/(2)"]
+    assert md.figure_frames("unknown-kind", {"frac": ["x", 2]}) == []
     assert md.figure_frames("terminal", "not a dict") == []
 
 
@@ -1459,6 +1460,79 @@ def test_figure_frames_checklist_diagram_panel() -> None:
     })
     assert [frame["kind"] for frame in panel] == ["panel", "grid"]
     assert panel[1]["lines"] == ["MHM", "異常候補なし"]
+
+
+def test_markdown_to_terminal_collects_footnotes() -> None:
+    source = (
+        "本文[^b]と参照[^a]、再び[^b]、未定義[^x]。\n"
+        "\n"
+        "[^a]: 先に定義、後に参照。\n"
+        "[^b]: **太字**の注。\n"
+        "  続きの行。\n"
+        "[^unused]: 使われない注。\n"
+    )
+    out = md.markdown_to_terminal(source, color=False)
+    lines = out.splitlines()
+    assert lines[0] == "本文[1]と参照[2]、再び[1]、未定義[^x]。"
+    assert "[1] 太字の注。 続きの行。" in lines
+    assert "[2] 先に定義、後に参照。" in lines
+    assert "使われない注" not in out
+    # Footnote definitions inside a fence are code, not notes.
+    fenced = md.markdown_to_terminal("```\n[^a]: code\n```\n\n参照[^a]。\n", color=False)
+    assert "参照[^a]。" in fenced and "[1]" not in fenced
+
+
+def test_markdown_to_terminal_details() -> None:
+    source = (
+        ":::details 詳しく見る\n"
+        "本文の**強調**。\n"
+        "\n"
+        "- 項目\n"
+        ":::\n"
+        "\n"
+        "後の段落。\n"
+    )
+    out = md.markdown_to_terminal(source, color=False)
+    lines = out.splitlines()
+    assert "▸ 詳しく見る" in lines
+    assert "  本文の強調。" in lines
+    assert "  • 項目" in lines
+    assert "後の段落。" in lines
+    assert ":::" not in out
+
+
+def test_markdown_to_terminal_math_approximation() -> None:
+    source = (
+        "式 $\\beta_1 = E - V$ と価格 $5 と $10。\n"
+        "\n"
+        "$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$\n"
+        "\n"
+        "```latex\n"
+        "\\alpha \\times \\beta\n"
+        "```\n"
+    )
+    out = md.markdown_to_terminal(source, color=False)
+    assert "式 β_1 = E - V と価格 $5 と $10。" in out
+    assert "    x = (-b ± √(b^2 - 4ac))/(2a)" in out
+    assert "    α × β" in out
+
+
+def test_figure_frames_math_and_multi_series() -> None:
+    math = md.figure_frames("math", {"title": "分数", "frac": [{"plus": ["a", "b"]}, 2]})
+    assert math == [{"kind": "math", "title": "分数", "label": "",
+                     "lines": ["(a + b)/(2)"]}]
+    series = md.figure_frames("multi-series", {
+        "title": "復元の完全性", "x_title": "セクション番号", "y_title": "異常信号",
+        "series": [
+            {"name": "正常", "x": [-0.5, 0.5, None, 2.5], "y": [0, 0, None, 0]},
+            {"name": "異常", "x": [0.5, 2.5], "y": [0, 1]},
+        ],
+    })
+    assert series[0]["lines"] == [
+        "セクション番号 / 異常信号",
+        "正常: 4点, x -0.5–2.5, y 0–0",
+        "異常: 2点, x 0.5–2.5, y 0–1",
+    ]
 
 
 def test_frames_to_html_is_semantic_and_escaped() -> None:
