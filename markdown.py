@@ -5430,6 +5430,18 @@ def _abbreviation_pattern(terms: Iterable[str]) -> re.Pattern[str]:
         after = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", term) else ""
         parts.append(before + re.escape(term) + after)
     return re.compile("|".join(parts))
+_IMAGE_FIGURES: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_image_figures", default=False)
+
+
+def _image_figure_html(para: list[str]) -> str | None:
+    """``<figure>`` for a one-line paragraph that is exactly one titled inline image with a safe URL, else None."""
+    match = _INLINE_IMAGE_RE.fullmatch(para[0].strip()) if len(para) == 1 else None
+    if match is None or not match.group(3):
+        return None
+    image = markdown_image_to_html(match.group(0))
+    if not image.startswith("<img "):
+        return None
+    return f"<figure>{image}<figcaption>{_escape_html_text(match.group(3))}</figcaption></figure>"
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 _TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_table_alignment", default=False)
 _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
@@ -5438,7 +5450,7 @@ _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False) -> str:
+                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5498,6 +5510,16 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       Removing a definition line joins the lines around it as if it was not
       there; a definition line inside a raw HTML block is also taken. With no
       definition the output is unchanged. The option also applies inside alert
+    - ``image_figures=True``: a paragraph that is a single line holding exactly
+      one inline image with a title, ``![alt](src "caption")``, and nothing else
+      (surrounding spaces aside), becomes
+      ``<figure><img src alt title /><figcaption>caption</figcaption></figure>``.
+      The ``<img>`` is the same tag as before (the title attribute stays), and
+      the caption is the title as escaped plain text. An image without a
+      title, with other text or a second image beside it, inside a link, a
+      reference image ``![alt][ref]``, or one whose URL is refused stays in its
+      ``<p>`` as before. List items, table cells, headings and quotes are not
+      paragraphs and are unchanged. The option also applies inside alert
       bodies and to the Markdown runs of ``raw_html=True``.
     - ``inline_marks=True``: ``++Ctrl+S++`` becomes ``<kbd>Ctrl+S</kbd>``,
       ``==text==`` ``<mark>text</mark>``, ``x^2^`` ``x<sup>2</sup>`` and ``H~2~O``
@@ -5631,6 +5653,17 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
+    if image_figures:
+        # One flag for the whole document, like definition_lists below.
+        token = _IMAGE_FIGURES.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans,
+                                    inline_marks=inline_marks, abbreviations=abbreviations)
+        finally:
+            _IMAGE_FIGURES.reset(token)
     if abbreviations:
         # One set of definitions for the whole document, like definition_lists below.
         content, found = _take_abbreviations(content)
@@ -6005,6 +6038,10 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         while i < len(lines) and not paragraph_interrupt(i):
             para.append(lines[i])
             i += 1
+        figure = _image_figure_html(para) if _IMAGE_FIGURES.get() else None
+        if figure is not None:
+            out.append(figure)
+            continue
         rendered_para: list[str] = []
         for index, raw in enumerate(para):
             rendered_para.append(render_inline(raw.strip()))
