@@ -157,3 +157,8 @@ def test_property_marks_only_add_balanced_tags_and_removing_them_gives_the_defau
         stripped = re.sub(r"</?(?:kbd|mark|sup|sub)>", "", shown)
         assert len(stripped) < len(default), repr(source)
     assert seen["changed"] > 100 and seen["same"] > 100, seen
+
+
+def test_table_alignment_passes_through_with_inline_marks():
+    shown = im("| a |\n|:-:|\n| ==x== |\n", table_alignment=True)
+    assert '<td style="text-align:center"><mark>x</mark></td>' in shown

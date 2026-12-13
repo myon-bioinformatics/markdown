@@ -255,7 +255,8 @@ UNSUPPORTED = {
         "nested emphasis edge cases (asymmetric delimiter runs, whitespace-adjacent "
         "delimiters -- see fixtures/benchmark/commonmark_examples.yaml)",
         "GFM tables without a delimiter row of 3+ hyphens (header-only pipe lines "
-        "stay paragraphs; alignment colons are accepted but not emitted as HTML attributes)",
+        "stay paragraphs; alignment colons are accepted but not emitted as HTML attributes "
+        "unless markdown_to_html(table_alignment=True))",
         "html_to_markdown nested tables / colspan / rowspan / <caption> "
         "(nested tables flatten to cell text; extra spans are ignored; caption text is dropped)",
         "numbered-list task items (1. [ ] stays ordinary <li> text; only -/*/ + markers are tasks)",
@@ -5253,7 +5254,17 @@ def _is_table_separator(line: str) -> bool:
     cells = _split_table_row(line)
     if not cells:
         return False
-    return all(_TABLE_SEP_CELL_RE.match(cell.replace(" ", "")) for cell in cells)
+    cell_re = _TABLE_ALIGN_CELL_RE if _TABLE_ALIGNMENT.get() else _TABLE_SEP_CELL_RE
+    return all(cell_re.match(cell.replace(" ", "")) for cell in cells)
+
+
+def _table_alignments(line: str) -> list[str]:
+    """``left`` / ``center`` / ``right`` / ``""`` for each delimiter cell (``:--`` / ``:-:`` / ``--:`` / ``---``)."""
+    aligns = []
+    for cell in _split_table_row(line):
+        left, right = cell.startswith(":"), cell.endswith(":")
+        aligns.append("center" if left and right else "left" if left else "right" if right else "")
+    return aligns
 
 
 def _is_table_start(lines: list[str], index: int) -> bool:
@@ -5284,12 +5295,15 @@ def _table_html(
     headers: list[str],
     rows: list[list[str]],
     render_inline,
+    aligns: list[str] | None = None,
 ) -> str:
     width = len(headers)
+    styles = [f' style="text-align:{align}"' if align else "" for align in aligns or []]
+    styles += [""] * (width - len(styles))
 
     def row_html(tag: str, cells: list[str]) -> str:
         padded = list(cells[:width]) + [""] * (width - min(len(cells), width))
-        inner = "".join(f"<{tag}>{render_inline(cell)}</{tag}>" for cell in padded)
+        inner = "".join(f"<{tag}{style}>{render_inline(cell)}</{tag}>" for cell, style in zip(padded, styles))
         return f"<tr>{inner}</tr>"
 
     parts = ["<table>", "<thead>", row_html("th", headers), "</thead>", "<tbody>"]
@@ -5322,7 +5336,8 @@ def _consume_table(
             break
         rows.append(_split_table_row(line))
         i += 1
-    return _table_html(headers, rows, render_inline), i
+    aligns = _table_alignments(lines[start + 1]) if _TABLE_ALIGNMENT.get() else None
+    return _table_html(headers, rows, render_inline, aligns), i
 
 
 def _consume_blockquote(
@@ -5376,12 +5391,14 @@ _INLINE_MARK_RES = (
     (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), r"<sub>\1</sub>"),
 )
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
+_TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_table_alignment", default=False)
+_TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
 
 
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False, inline_marks: bool = False) -> str:
+                     definition_lists: bool = False, table_alignment: bool = False, inline_marks: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5398,6 +5415,18 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       or nested blocks. A ``: text`` line with no term above it stays a
       paragraph. The option also applies inside alert bodies and to the
       Markdown runs of ``raw_html=True``; it does not change headings or ids.
+    - ``table_alignment=True``: a pipe table's delimiter row may use GFM's
+      alignment colons with one or more hyphens per cell (``:--`` left,
+      ``:-:`` center, ``--:`` right, ``-`` / ``---`` none), and every ``<th>``
+      / ``<td>`` of an aligned column gets ``style="text-align:left"`` /
+      ``center`` / ``right``. A column without colons gets no attribute, so a
+      table that already rendered (3+ hyphens, no colons) is unchanged.
+      Without the option a delimiter cell needs 3+ hyphens and colons are not
+      emitted, so ``|:--|:-:|--:|`` stays paragraph text as before. Cells past
+      the header width are dropped and missing cells are padded as before;
+      delimiter cells past the header width are ignored. The option also
+      applies inside alert bodies and to the Markdown runs of
+      ``raw_html=True``.
     - ``inline_marks=True``: ``++Ctrl+S++`` becomes ``<kbd>Ctrl+S</kbd>``,
       ``==text==`` ``<mark>text</mark>``, ``x^2^`` ``x<sup>2</sup>`` and ``H~2~O``
       ``H<sub>2</sub>O``. Each pair needs a non-space character just inside both
@@ -5536,9 +5565,18 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         try:
             return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
                                     heading_ids=heading_ids, reserved_ids=reserved_ids,
-                                    definition_lists=definition_lists)
+                                    definition_lists=definition_lists, table_alignment=table_alignment)
         finally:
             _INLINE_MARKS.reset(token)
+    if table_alignment:
+        # One flag for the whole document, like definition_lists below.
+        token = _TABLE_ALIGNMENT.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists)
+        finally:
+            _TABLE_ALIGNMENT.reset(token)
     if definition_lists:
         # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
         token = _DEFINITION_LISTS.set(True)
