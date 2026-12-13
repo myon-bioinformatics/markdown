@@ -143,3 +143,11 @@ def test_table_alignment_passes_through_with_image_figures():
 
 def test_bracketed_spans_passes_through_with_image_figures():
     assert fig('![a](i.png "cap")\n\n[x]{.info}\n', bracketed_spans=True) == '<figure><img src="i.png" alt="a" title="cap" /><figcaption>cap</figcaption></figure>\n<p><span class="md-tone md-tone-info">x</span></p>\n'
+
+
+def test_inline_marks_passes_through_with_image_figures():
+    assert fig('![a](i.png "cap")\n\n==x==\n', inline_marks=True) == '<figure><img src="i.png" alt="a" title="cap" /><figcaption>cap</figcaption></figure>\n<p><mark>x</mark></p>\n'
+
+
+def test_abbreviations_passes_through_with_image_figures():
+    assert fig('*[HTML]: HyperText\n\n![a](i.png "cap")\n\nHTML\n', abbreviations=True) == '<figure><img src="i.png" alt="a" title="cap" /><figcaption>cap</figcaption></figure>\n<p><abbr title="HyperText">HTML</abbr></p>\n'
