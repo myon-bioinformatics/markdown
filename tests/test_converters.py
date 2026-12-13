@@ -1124,6 +1124,7 @@ def test_exports() -> None:
         "email_to_markdown",
         "markdown_to_email",
         "markdown_to_man",
+        "markdown_to_terminal",
     ):
         assert name in md.__all__
 
@@ -1318,6 +1319,231 @@ def test_markdown_to_man_rejects_control_characters_in_th_fields(field: str, bad
     kwargs = {"name": "tool", field: bad}
     with pytest.raises(ValueError, match=field):
         md.markdown_to_man("# NAME\n", **kwargs)
+
+
+# --- terminal -------------------------------------------------------------
+
+TERMINAL_SOURCE = (
+    "# Title\n"
+    "\n"
+    "Some **bold** and *italic* and `code` and [docs](https://example.com).\n"
+    "\n"
+    "- [x] done\n"
+    "- [ ] todo\n"
+    "1. first\n"
+    "2. second\n"
+    "\n"
+    "> [!WARNING]\n"
+    "> careful *here*\n"
+    "\n"
+    "| 観点 | 値 |\n"
+    "| --- | ---: |\n"
+    "| 幅 | 3 |\n"
+    "\n"
+    "```python\n"
+    "print('hi')\n"
+    "```\n"
+)
+
+
+def test_markdown_to_terminal_plain_layout() -> None:
+    out = md.markdown_to_terminal(TERMINAL_SOURCE, color=False)
+    assert "\x1b" not in out
+    lines = out.splitlines()
+    assert lines[0] == "Title"
+    assert set(lines[1]) == {"═"}
+    assert "Some bold and italic and code and docs <https://example.com>." in lines
+    assert "☑ done" in lines and "☐ todo" in lines
+    assert "1. first" in lines and "2. second" in lines
+    assert "▎ Warning" in lines
+    assert "│ careful here" in lines
+    assert "┌─ python" in lines and "│ print('hi')" in lines and "└─" in lines
+    start = next(i for i, line in enumerate(lines) if line.startswith("┌") and line.endswith("┐") and "┬" in line)
+    end = next(i for i, line in enumerate(lines) if line.startswith("└") and line.endswith("┘") and "┴" in line)
+    table = lines[start:end + 1]
+    assert len(table) == 5
+    assert any("観点" in line and "値" in line for line in table)
+    # Box rows align by display width: every table line is equally wide.
+    assert len({md._display_width(line) for line in table}) == 1
+
+
+def test_markdown_to_terminal_color_and_osc8() -> None:
+    out = md.markdown_to_terminal(TERMINAL_SOURCE)
+    assert "\x1b[1;36mTitle\x1b[0m" in out
+    assert "\x1b[1mbold\x1b[0m" in out
+    assert "\x1b]8;;https://example.com\x1b\\" in out
+    assert "\x1b[1;33m▎ Warning\x1b[0m" in out
+
+
+def test_markdown_to_terminal_never_emits_injected_escapes() -> None:
+    out = md.markdown_to_terminal("evil \x1b[31mred\x1b]8;;https://x\x07link\n", color=False)
+    assert "\x1b" not in out
+    assert "\uFFFD[31mred" in out
+
+
+def test_markdown_to_terminal_rejects_tiny_width() -> None:
+    with pytest.raises(ValueError, match="width"):
+        md.markdown_to_terminal("# x\n", width=10)
+
+
+class _FakeToon:
+    """Caller-supplied codec stand-in: returns a preset decoded document."""
+
+    def __init__(self, document: object) -> None:
+        self.document = document
+
+    def loads(self, text: str, *, strict: bool = False) -> object:
+        assert strict
+        return self.document
+
+
+TERMINAL_FIGURE = {
+    "terminal": {
+        "title": "受付の待ち行列（模式）",
+        "frames": [
+            {"label": "⏱️ 0分", "lines": ["🟦🟦⬜  待ち 2人", "受付 → 窓口"]},
+            {"label": "⏱️ 5分", "lines": ["⬜⬜⬜  待ち 0人"]},
+        ],
+    }
+}
+
+
+def test_figure_frames_terminal_is_json_able() -> None:
+    frames = md.figure_frames("terminal", TERMINAL_FIGURE["terminal"])
+    assert frames[0] == {
+        "kind": "terminal", "title": "受付の待ち行列（模式）",
+        "label": "⏱️ 0分", "lines": ["🟦🟦⬜  待ち 2人", "受付 → 窓口"],
+    }
+    assert len(frames) == 2
+    assert md.figure_frames("math", {"frac": ["x", 2]})[0]["lines"] == ["(x)/(2)"]
+    assert md.figure_frames("unknown-kind", {"frac": ["x", 2]}) == []
+    assert md.figure_frames("terminal", "not a dict") == []
+
+
+def test_markdown_to_terminal_renders_toon_frames() -> None:
+    source = "```toon\nterminal:\n  title: 受付の待ち行列（模式）\n```\n"
+    out = md.markdown_to_terminal(source, color=False, toon=_FakeToon(TERMINAL_FIGURE))
+    lines = out.splitlines()
+    assert "┌─ 受付の待ち行列（模式） ⏱️ 0分" in lines
+    assert "│ 🟦🟦⬜  待ち 2人" in lines
+    assert "┌─ 受付の待ち行列（模式） ⏱️ 5分" in lines
+    assert lines.count("└─") == 2
+    # Without a codec the fence stays literal source text.
+    plain = md.markdown_to_terminal(source, color=False)
+    assert "┌─ toon" in plain and "terminal:" in plain
+
+
+def test_figure_frames_checklist_diagram_panel() -> None:
+    checklist = md.figure_frames("checklist", {
+        "title": "申請の進め方",
+        "sections": [{"heading": "確認すること", "items": [
+            {"label": "原稿を用意", "state": "done", "note": "根拠も一緒に。"},
+            {"label": "内容を審査", "state": "doing"},
+            {"label": "結果を共有", "state": "todo"},
+        ]}],
+    })
+    assert checklist[0]["lines"] == [
+        "確認すること", "☑ 原稿を用意 — 根拠も一緒に。", "◐ 内容を審査", "☐ 結果を共有",
+    ]
+    diagram = md.figure_frames("diagram", {
+        "title": "流れ",
+        "nodes": [{"id": "q", "label": "検査方式"}, {"id": "hit", "label": "結果を復元"}],
+        "rows": [["q"], ["hit"]],
+        "edges": [{"source": "q", "target": "hit", "label": "保存済み"}],
+    })
+    assert diagram[0]["lines"] == ["[検査方式]", "[結果を復元]", "検査方式 → 結果を復元（保存済み）"]
+    panel = md.figure_frames("panel", {
+        "title": "比較", "caption": "注記。",
+        "figures": [{"grid": {"title": "正常", "matrix": [[0, 1, 0]],
+                              "items": [{"value": 0, "char": "M"}, {"value": 1, "char": "H"}],
+                              "caption": "異常候補なし"}}],
+    })
+    assert [frame["kind"] for frame in panel] == ["panel", "grid"]
+    assert panel[1]["lines"] == ["MHM", "異常候補なし"]
+
+
+def test_markdown_to_terminal_collects_footnotes() -> None:
+    source = (
+        "本文[^b]と参照[^a]、再び[^b]、未定義[^x]。\n"
+        "\n"
+        "[^a]: 先に定義、後に参照。\n"
+        "[^b]: **太字**の注。\n"
+        "  続きの行。\n"
+        "[^unused]: 使われない注。\n"
+    )
+    out = md.markdown_to_terminal(source, color=False)
+    lines = out.splitlines()
+    assert lines[0] == "本文[1]と参照[2]、再び[1]、未定義[^x]。"
+    assert "[1] 太字の注。 続きの行。" in lines
+    assert "[2] 先に定義、後に参照。" in lines
+    assert "使われない注" not in out
+    # Footnote definitions inside a fence are code, not notes.
+    fenced = md.markdown_to_terminal("```\n[^a]: code\n```\n\n参照[^a]。\n", color=False)
+    assert "参照[^a]。" in fenced and "[1]" not in fenced
+
+
+def test_markdown_to_terminal_details() -> None:
+    source = (
+        ":::details 詳しく見る\n"
+        "本文の**強調**。\n"
+        "\n"
+        "- 項目\n"
+        ":::\n"
+        "\n"
+        "後の段落。\n"
+    )
+    out = md.markdown_to_terminal(source, color=False)
+    lines = out.splitlines()
+    assert "▸ 詳しく見る" in lines
+    assert "  本文の強調。" in lines
+    assert "  • 項目" in lines
+    assert "後の段落。" in lines
+    assert ":::" not in out
+
+
+def test_markdown_to_terminal_math_approximation() -> None:
+    source = (
+        "式 $\\beta_1 = E - V$ と価格 $5 と $10。\n"
+        "\n"
+        "$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$\n"
+        "\n"
+        "```latex\n"
+        "\\alpha \\times \\beta\n"
+        "```\n"
+    )
+    out = md.markdown_to_terminal(source, color=False)
+    assert "式 β_1 = E - V と価格 $5 と $10。" in out
+    assert "    x = (-b ± √(b^2 - 4ac))/(2a)" in out
+    assert "    α × β" in out
+
+
+def test_figure_frames_math_and_multi_series() -> None:
+    math = md.figure_frames("math", {"title": "分数", "frac": [{"plus": ["a", "b"]}, 2]})
+    assert math == [{"kind": "math", "title": "分数", "label": "",
+                     "lines": ["(a + b)/(2)"]}]
+    series = md.figure_frames("multi-series", {
+        "title": "復元の完全性", "x_title": "セクション番号", "y_title": "異常信号",
+        "series": [
+            {"name": "正常", "x": [-0.5, 0.5, None, 2.5], "y": [0, 0, None, 0]},
+            {"name": "異常", "x": [0.5, 2.5], "y": [0, 1]},
+        ],
+    })
+    assert series[0]["lines"] == [
+        "セクション番号 / 異常信号",
+        "正常: 4点, x -0.5–2.5, y 0–0",
+        "異常: 2点, x 0.5–2.5, y 0–1",
+    ]
+
+
+def test_frames_to_html_is_semantic_and_escaped() -> None:
+    frames = md.figure_frames("terminal", {
+        "title": "<待ち行列>", "frames": [{"label": "0分", "lines": ["a < b & c"]}],
+    })
+    html = md.frames_to_html(frames)
+    assert html == (
+        '<figure data-kind="terminal"><figcaption>&lt;待ち行列&gt; 0分</figcaption>'
+        "<pre>a &lt; b &amp; c</pre></figure>"
+    )
 
 
 # ═══ · table data conversion ═════════════════════════════════════════════════════════════════════════════
