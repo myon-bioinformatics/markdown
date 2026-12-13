@@ -57,6 +57,7 @@ __all__ = [
     "with_attributes",
     "alert_stylesheet",
     "default_stylesheet",
+    "span_stylesheet",
     "is_probably_url",
     "heading",
     "bold",
@@ -5367,13 +5368,22 @@ def _consume_blockquote(
 
 
 _DEFINITION_LISTS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_definition_lists", default=False)
+_BRACKETED_SPANS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_bracketed_spans", default=False)
+_SPAN_TONES = ("neutral", "accent", "info", "success", "warning", "danger")
+_SPAN_TONE = "|".join(_SPAN_TONES)
+# [text]{.tone}, [text]{.badge}, [text]{.badge .tone} or [text]{.tone .badge}; any other class or attribute stays text.
+_INLINE_SPAN_TOKEN_RE = re.compile(
+    _INLINE_HTML_TOKEN_RE.pattern
+    + rf"|(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{{[ \t]*(?:\.(?P<span_badge>badge)(?:[ \t]+\.(?P<span_tone>{_SPAN_TONE}))?"
+    + rf"|\.(?P<span_tone_first>{_SPAN_TONE})(?:[ \t]+\.(?P<span_badge_last>badge))?)[ \t]*\}})"
+)
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 
 
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False) -> str:
+                     definition_lists: bool = False, bracketed_spans: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5390,6 +5400,23 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       or nested blocks. A ``: text`` line with no term above it stays a
       paragraph. The option also applies inside alert bodies and to the
       Markdown runs of ``raw_html=True``; it does not change headings or ids.
+    - ``bracketed_spans=True``: ``[text]{.tone}`` becomes
+      ``<span class="md-tone md-tone-TONE">text</span>`` and ``[text]{.badge .tone}``
+      (either order) becomes ``<span class="md-badge md-tone-TONE">text</span>``;
+      ``[text]{.badge}`` alone is ``<span class="md-badge">``. The tones are
+      ``neutral``, ``accent``, ``info``, ``success``, ``warning``,
+      ``danger``. Only these classes, written as ``.name`` separated by spaces
+      or tabs, at most one tone and one ``badge``, are accepted; any other
+      class, id, attribute or duplicate leaves the whole ``[…]{…}`` as text.
+      The text gets inline rendering (emphasis, code, links; everything
+      escaped) and cannot start with ``^`` (footnote references stay) or
+      contain ``[``, ``]`` or a line break. A preceding ``!`` or ``]`` keeps it
+      literal. Code spans are untouched. Heading ids and
+      ``table_of_contents()`` still slug the raw heading text, so they agree;
+      the option can be combined with ``heading_ids=True``. With
+      ``attr_list=True`` a heading's trailing ``{…}`` stays its IAL. Style the
+      classes with ``span_stylesheet()``. The option also applies inside alert
+      bodies and to the Markdown runs of ``raw_html=True``.
     - ``raw_html=True``: block-level HTML passes through as written (CommonMark
       HTML blocks: ``<script>`` / ``<style>`` / ``<pre>`` / ``<textarea>`` up to
       their closing tag, other block tags such as ``<div>`` / ``<p>`` /
@@ -5510,6 +5537,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
+    if bracketed_spans:
+        # One flag for the whole document, like definition_lists below.
+        token = _BRACKETED_SPANS.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists)
+        finally:
+            _BRACKETED_SPANS.reset(token)
     if definition_lists:
         # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
         token = _DEFINITION_LISTS.set(True)
@@ -5577,9 +5613,15 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
                 return stash(f"<code>{_escape_html_text(token[1:-1])}</code>")
             if match.lastgroup == "image":
                 return stash(markdown_image_to_html(token))
+            if match.lastgroup == "span":
+                tone = match.group("span_tone") or match.group("span_tone_first")
+                badge = match.group("span_badge") or match.group("span_badge_last")
+                classes = ["md-badge" if badge else "md-tone"] + ([f"md-tone-{tone}"] if tone else [])
+                return stash(f'<span class="{" ".join(classes)}">{render_inline(match.group("span_text"))}</span>')
             return stash(markdown_link_to_html(token))
 
-        text = _INLINE_HTML_TOKEN_RE.sub(render_token, text)
+        token_re = _INLINE_SPAN_TOKEN_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_RE
+        text = token_re.sub(render_token, text)
         text = _ANGLE_URL_RE.sub(
             lambda m: stash(_angle_autolink_html(m.group(1))),
             text,
@@ -6105,6 +6147,43 @@ def alert_stylesheet() -> str:
         <style>{alert_stylesheet()}</style>
     """
     return _ALERT_STYLESHEET
+
+
+_SPAN_STYLESHEET = """\
+.md-tone, .md-badge { --md-tone: #57606a; }
+.md-tone { color: var(--md-tone); font-weight: 600; }
+.md-badge {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 0.5em;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--md-tone);
+  font-size: 0.85em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.md-tone-neutral { --md-tone: #57606a; }
+.md-tone-accent { --md-tone: #8250df; }
+.md-tone-info { --md-tone: #0969da; }
+.md-tone-success { --md-tone: #1a7f37; }
+.md-tone-warning { --md-tone: #9a6700; }
+.md-tone-danger { --md-tone: #cf222e; }
+"""
+
+
+def span_stylesheet() -> str:
+    """Return compact CSS for the ``md-tone`` / ``md-badge`` spans of ``markdown_to_html(bracketed_spans=True)``.
+
+    One color per tone (six tones); badges are pills that wrap long
+    labels instead of overflowing. Static (no animation or transition), no
+    external URLs, and not part of ``default_stylesheet()``, so existing pages
+    keep their CSS. Embed it only when the HTML has those classes::
+
+        <style>{span_stylesheet()}</style>
+    """
+    return _SPAN_STYLESHEET
 
 
 def default_stylesheet() -> str:
