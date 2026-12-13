@@ -1358,8 +1358,8 @@ def test_markdown_to_terminal_plain_layout() -> None:
     assert "▎ Warning" in lines
     assert "│ careful here" in lines
     assert "┌─ python" in lines and "│ print('hi')" in lines and "└─" in lines
-    start = next(i for i, line in enumerate(lines) if line.startswith("┌─") is False and line.startswith("┌"))
-    end = next(i for i, line in enumerate(lines) if line.startswith("└─") is False and line.startswith("└"))
+    start = next(i for i, line in enumerate(lines) if line.startswith("┌") and line.endswith("┐") and "┬" in line)
+    end = next(i for i, line in enumerate(lines) if line.startswith("└") and line.endswith("┘") and "┴" in line)
     table = lines[start:end + 1]
     assert len(table) == 5
     assert any("観点" in line and "値" in line for line in table)
