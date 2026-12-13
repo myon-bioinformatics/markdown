@@ -5400,6 +5400,36 @@ _INLINE_MARK_RES = (
     (re.compile(r"\^([^\s^\[\]]+)\^"), r"<sup>\1</sup>"),
     (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), r"<sub>\1</sub>"),
 )
+# The document's abbreviations as (pattern, {term: title}), or None when the option is off or nothing is defined.
+_ABBREVIATIONS: contextvars.ContextVar[tuple[re.Pattern[str], dict[str, str]] | None] = contextvars.ContextVar(
+    "markdown_abbreviations", default=None)
+_ABBREVIATION_DEF_RE = re.compile(r"^\*\[([^\]\s](?:[^\]\n]*[^\]\s])?)\]:[ \t]*(\S.*?)[ \t]*$")
+_PLACEHOLDER_SPLIT_RE = re.compile(r"(\x00PH\d+\x00)")
+
+
+def _take_abbreviations(content: str) -> tuple[str, dict[str, str]]:
+    """Drop ``*[TERM]: title`` lines outside fenced code and return the rest with ``{term: title}`` (first one wins)."""
+    kept: list[str] = []
+    found: dict[str, str] = {}
+    fence = None
+    for line in content.splitlines():
+        match = _ABBREVIATION_DEF_RE.match(line) if fence is None else None
+        fence, _, _ = _advance_fence(fence, line)
+        if match:
+            found.setdefault(match.group(1), match.group(2))
+            continue
+        kept.append(line)
+    return ("\n".join(kept) if found else content), found
+
+
+def _abbreviation_pattern(terms: Iterable[str]) -> re.Pattern[str]:
+    """Longest term first; an ASCII word character at a term's edge must not touch another one."""
+    parts = []
+    for term in sorted(terms, key=lambda term: (-len(term), term)):
+        before = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", term) else ""
+        after = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", term) else ""
+        parts.append(before + re.escape(term) + after)
+    return re.compile("|".join(parts))
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 _TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_table_alignment", default=False)
 _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
@@ -5408,7 +5438,7 @@ _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False) -> str:
+                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5453,6 +5483,21 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       the option can be combined with ``heading_ids=True``. With
       ``attr_list=True`` a heading's trailing ``{…}`` stays its IAL. Style the
       classes with ``span_stylesheet()``. The option also applies inside alert
+    - ``abbreviations=True``: a line ``*[HTML]: HyperText Markup Language``
+      (at the start of the line, outside fenced code, anywhere in the
+      document) defines an abbreviation and is removed from the output; every
+      occurrence of the term in text then becomes
+      ``<abbr title="HyperText Markup Language">HTML</abbr>``. Terms are
+      case-sensitive and matched longest first; a term edge that is an ASCII
+      letter, digit or ``_`` must not touch another one (``HTMLX`` is not
+      ``HTML``), while other characters such as Japanese need no boundary
+      (``HTMLを`` matches). The first definition of a term wins. Code spans,
+      links, images, ``<…>`` autolinks and footnote references are untouched
+      (a bare URL is plain text, so a term inside it matches); headings get
+      ``<abbr>`` but their ids and ``table_of_contents()`` do not change.
+      Removing a definition line joins the lines around it as if it was not
+      there; a definition line inside a raw HTML block is also taken. With no
+      definition the output is unchanged. The option also applies inside alert
       bodies and to the Markdown runs of ``raw_html=True``.
     - ``inline_marks=True``: ``++Ctrl+S++`` becomes ``<kbd>Ctrl+S</kbd>``,
       ``==text==`` ``<mark>text</mark>``, ``x^2^`` ``x<sup>2</sup>`` and ``H~2~O``
@@ -5586,6 +5631,17 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
+    if abbreviations:
+        # One set of definitions for the whole document, like definition_lists below.
+        content, found = _take_abbreviations(content)
+        token = _ABBREVIATIONS.set((_abbreviation_pattern(found), found) if found else None)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans, inline_marks=inline_marks)
+        finally:
+            _ABBREVIATIONS.reset(token)
     if inline_marks:
         # One flag for the whole document, like definition_lists below.
         token = _INLINE_MARKS.set(True)
@@ -5695,6 +5751,13 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             text,
         )
         text = _FOOTNOTE_REF_RE.sub(replace_footnote, text)
+        defined = _ABBREVIATIONS.get()
+        if defined is not None:
+            pattern, titles = defined
+            text = "".join(part if index % 2 else pattern.sub(
+                lambda m: stash(f'<abbr title="{html_module.escape(titles[m.group()], quote=True)}">'
+                                f"{_escape_html_text(m.group())}</abbr>"), part)
+                for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
         text = _escape_html_text(text)
         text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
         text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
