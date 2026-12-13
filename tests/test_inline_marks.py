@@ -58,11 +58,14 @@ def test_the_four_marks():
     assert im("++a++") == "<p><kbd>a</kbd></p>\n"
     assert im("==a b==") == "<p><mark>a b</mark></p>\n"
     assert im("==a=b==") == "<p><mark>a=b</mark></p>\n"
+    assert im("++a++ と ++b++") == "<p><kbd>a</kbd> と <kbd>b</kbd></p>\n"
+    assert im("==a== と ==b==") == "<p><mark>a</mark> と <mark>b</mark></p>\n"
+    assert im("x^a^b^ y~a~b~") == "<p>x<sup>a</sup>b^ y<sub>a</sub>b~</p>\n"
     assert im("10^-3^ と CO~2~") == "<p>10<sup>-3</sup> と CO<sub>2</sub></p>\n"
 
 
 @pytest.mark.parametrize("source", [
-    "C++ and C++", "a == b == c", "===x===", "+++x+++", "++a+++", "==a===", "~a ~", "a~ b~", "^a b^", "== x==", "==x ==", "++ a++", "++a ++",
+    "C++ and C++", "a == b == c", "===x===", "+++x+++", "++a+++", "+++a++", "==a===", "===a==", "~a ~", "a~ b~", "^a b^", "== x==", "==x ==", "++ a++", "++a ++",
     "++Ctrl", "==mark", "x^2", "H~2O", "==a===b", "~~a~", "^^", "~~", "++++", "====", "[^1] and [^2]", "[^1][^2]", "++a\nb++",
 ])
 def test_near_misses_and_unclosed_marks_stay_literal(source):

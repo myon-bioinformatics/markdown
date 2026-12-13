@@ -5371,7 +5371,7 @@ _INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_i
 # Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
 _INLINE_MARK_RES = (
     (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), r"<kbd>\1</kbd>"),
-    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*?[^\s=])==(?!=)"), r"<mark>\1</mark>"),
+    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), r"<mark>\1</mark>"),
     (re.compile(r"\^([^\s^\[\]]+)\^"), r"<sup>\1</sup>"),
     (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), r"<sub>\1</sub>"),
 )
