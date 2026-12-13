@@ -5367,13 +5367,16 @@ def _consume_blockquote(
 
 
 _DEFINITION_LISTS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_definition_lists", default=False)
+_RUBY: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_ruby", default=False)
+# {base|reading}: both non-empty, no space at either end; {: …}, {#…} and {.…} are attribute lists, never ruby.
+_RUBY_RE = re.compile(r"\{(?![:#.\s])([^{}|\n\x00]*[^{}|\s\x00])\|(?!\s)([^{}|\n\x00]*[^{}|\s\x00])\}")
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 
 
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False) -> str:
+                     definition_lists: bool = False, ruby: bool = False) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5390,6 +5393,16 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       or nested blocks. A ``: text`` line with no term above it stays a
       paragraph. The option also applies inside alert bodies and to the
       Markdown runs of ``raw_html=True``; it does not change headings or ids.
+    - ``ruby=True``: ``{漢字|かんじ}`` becomes ``<ruby>漢字<rt>かんじ</rt></ruby>``.
+      Base and reading are one line each, non-empty, with no space at either
+      end and no ``{``, ``}`` or ``|`` inside; both are escaped plain text (no
+      inline Markdown inside, though the whole ``<ruby>`` can sit inside
+      ``**…**``). Braces that start with ``{:``, ``{#`` or ``{.`` (attribute
+      lists) are never ruby, and code spans, links and images are untouched.
+      A table row splits on ``|`` before inline rendering, so ruby cannot be
+      written inside a table cell. Heading ids and ``table_of_contents()``
+      still slug the raw heading text, so they agree. The option also applies
+      inside alert bodies and to the Markdown runs of ``raw_html=True``.
     - ``raw_html=True``: block-level HTML passes through as written (CommonMark
       HTML blocks: ``<script>`` / ``<style>`` / ``<pre>`` / ``<textarea>`` up to
       their closing tag, other block tags such as ``<div>`` / ``<p>`` /
@@ -5510,6 +5523,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             raise ValueError("fence_renderers requires language names and callable renderers")
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
+    if ruby:
+        # One flag for the whole document, like definition_lists below.
+        token = _RUBY.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists)
+        finally:
+            _RUBY.reset(token)
     if definition_lists:
         # One flag for the whole document: alert bodies and the Markdown runs between raw HTML blocks render it again.
         token = _DEFINITION_LISTS.set(True)
@@ -5585,6 +5607,9 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             text,
         )
         text = _FOOTNOTE_REF_RE.sub(replace_footnote, text)
+        if _RUBY.get():
+            text = _RUBY_RE.sub(lambda m: stash(f"<ruby>{_escape_html_text(m.group(1))}<rt>{_escape_html_text(m.group(2))}</rt></ruby>"),
+                                text)
         text = _escape_html_text(text)
         text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
         text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
