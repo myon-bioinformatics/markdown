@@ -5393,6 +5393,44 @@ _INLINE_SPAN_TOKEN_RE = re.compile(
     + rf"|(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{{[ \t]*(?:\.(?P<span_badge>badge)(?:[ \t]+\.(?P<span_tone>{_SPAN_TONE}))?"
     + rf"|\.(?P<span_tone_first>{_SPAN_TONE})(?:[ \t]+\.(?P<span_badge_last>badge))?)[ \t]*\}})"
 )
+_INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
+# Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
+_INLINE_MARK_RES = (
+    (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), r"<kbd>\1</kbd>"),
+    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), r"<mark>\1</mark>"),
+    (re.compile(r"\^([^\s^\[\]]+)\^"), r"<sup>\1</sup>"),
+    (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), r"<sub>\1</sub>"),
+)
+# The document's abbreviations as (pattern, {term: title}), or None when the option is off or nothing is defined.
+_ABBREVIATIONS: contextvars.ContextVar[tuple[re.Pattern[str], dict[str, str]] | None] = contextvars.ContextVar(
+    "markdown_abbreviations", default=None)
+_ABBREVIATION_DEF_RE = re.compile(r"^\*\[([^\]\s](?:[^\]\n]*[^\]\s])?)\]:[ \t]*(\S.*?)[ \t]*$")
+_PLACEHOLDER_SPLIT_RE = re.compile(r"(\x00PH\d+\x00)")
+
+
+def _take_abbreviations(content: str) -> tuple[str, dict[str, str]]:
+    """Drop ``*[TERM]: title`` lines outside fenced code and return the rest with ``{term: title}`` (first one wins)."""
+    kept: list[str] = []
+    found: dict[str, str] = {}
+    fence = None
+    for line in content.splitlines():
+        match = _ABBREVIATION_DEF_RE.match(line) if fence is None else None
+        fence, _, _ = _advance_fence(fence, line)
+        if match:
+            found.setdefault(match.group(1), match.group(2))
+            continue
+        kept.append(line)
+    return ("\n".join(kept) if found else content), found
+
+
+def _abbreviation_pattern(terms: Iterable[str]) -> re.Pattern[str]:
+    """Longest term first; an ASCII word character at a term's edge must not touch another one."""
+    parts = []
+    for term in sorted(terms, key=lambda term: (-len(term), term)):
+        before = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", term) else ""
+        after = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", term) else ""
+        parts.append(before + re.escape(term) + after)
+    return re.compile("|".join(parts))
 _IMAGE_FIGURES: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_image_figures", default=False)
 # The document's caption labels and running numbers {"table": [label, count], "figure": [label, count]}, or None when off.
 _CAPTIONS: contextvars.ContextVar[dict[str, list] | None] = contextvars.ContextVar("markdown_captions", default=None)
@@ -5427,6 +5465,9 @@ def _image_figure_html(para: list[str]) -> str | None:
     if not image.startswith("<img "):
         return None
     return f"<figure>{image}<figcaption>{_escape_html_text(match.group(3))}</figcaption></figure>"
+_RUBY: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_ruby", default=False)
+# {base|reading}: both non-empty, no space at either end; {: …}, {#…} and {.…} are attribute lists, never ruby.
+_RUBY_RE = re.compile(r"\{(?![:#.\s])([^{}|\n\x00]*[^{}|\s\x00])\|(?!\s)([^{}|\n\x00]*[^{}|\s\x00])\}")
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
 _TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_table_alignment", default=False)
 _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
@@ -5435,8 +5476,7 @@ _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
-                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False,
-                     image_figures: bool = False,
+                     definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False, ruby: bool = False,
                      captions: bool = False, caption_labels: Mapping[str, str] | None = None) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
@@ -5483,6 +5523,21 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       ``attr_list=True`` a heading's trailing ``{…}`` stays its IAL. Style the
       classes with ``span_stylesheet()``. The option also applies inside alert
       bodies and to the Markdown runs of ``raw_html=True``.
+    - ``abbreviations=True``: a line ``*[HTML]: HyperText Markup Language``
+      (at the start of the line, outside fenced code, anywhere in the
+      document) defines an abbreviation and is removed from the output; every
+      occurrence of the term in text then becomes
+      ``<abbr title="HyperText Markup Language">HTML</abbr>``. Terms are
+      case-sensitive and matched longest first; a term edge that is an ASCII
+      letter, digit or ``_`` must not touch another one (``HTMLX`` is not
+      ``HTML``), while other characters such as Japanese need no boundary
+      (``HTMLを`` matches). The first definition of a term wins. Code spans,
+      links, images, ``<…>`` autolinks and footnote references are untouched
+      (a bare URL is plain text, so a term inside it matches); headings get
+      ``<abbr>`` but their ids and ``table_of_contents()`` do not change.
+      Removing a definition line joins the lines around it as if it was not
+      there; a definition line inside a raw HTML block is also taken. With no
+      definition the output is unchanged. The option also applies inside alert
     - ``image_figures=True``: a paragraph that is a single line holding exactly
       one inline image with a title, ``![alt](src "caption")``, and nothing else
       (surrounding spaces aside), becomes
@@ -5494,6 +5549,28 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       ``<p>`` as before. List items, table cells, headings and quotes are not
       paragraphs and are unchanged. The option also applies inside alert
       bodies and to the Markdown runs of ``raw_html=True``.
+    - ``inline_marks=True``: ``++Ctrl+S++`` becomes ``<kbd>Ctrl+S</kbd>``,
+      ``==text==`` ``<mark>text</mark>``, ``x^2^`` ``x<sup>2</sup>`` and ``H~2~O``
+      ``H<sub>2</sub>O``. Each pair needs a non-space character just inside both
+      delimiters, stays on one line and is not touching a third delimiter
+      character (so ``+++``, ``===`` and ``~~strike~~`` keep their old meaning);
+      ``==…==`` cannot contain ``==``, and ``^…^`` / ``~…~`` cannot contain spaces
+      (``^…^`` not ``[`` or ``]`` either, so an undefined ``[^1]`` stays literal).
+      The marks nest with ``**`` / ``*`` / ``~~`` and are applied after them.
+      Code spans, links, images and footnote references are untouched; an
+      unmatched delimiter stays text. A bare URL is plain text, so a ``~…~`` /
+      ``^…^`` pair inside one is read as a mark. The option also applies inside
+      alert bodies and to the Markdown runs of ``raw_html=True``.
+    - ``ruby=True``: ``{漢字|かんじ}`` becomes ``<ruby>漢字<rt>かんじ</rt></ruby>``.
+      Base and reading are one line each, non-empty, with no space at either
+      end and no ``{``, ``}`` or ``|`` inside; both are escaped plain text (no
+      inline Markdown inside, though the whole ``<ruby>`` can sit inside
+      ``**…**``). Braces that start with ``{:``, ``{#`` or ``{.`` (attribute
+      lists) are never ruby, and code spans, links and images are untouched.
+      A table row splits on ``|`` before inline rendering, so ruby cannot be
+      written inside a table cell. Heading ids and ``table_of_contents()``
+      still slug the raw heading text, so they agree. The option also applies
+      inside alert bodies and to the Markdown runs of ``raw_html=True``.
     - ``captions=True``: numbered captions. A ``Table: text`` line right after a
       pipe table (no blank line) becomes its ``<caption>表1　text</caption>``;
       a ``Figure: text`` line right after a block of exactly one inline image
@@ -5647,9 +5724,24 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
                                     heading_ids=heading_ids, reserved_ids=reserved_ids,
                                     definition_lists=definition_lists, table_alignment=table_alignment,
-                                    bracketed_spans=bracketed_spans, image_figures=image_figures)
+                                    bracketed_spans=bracketed_spans,
+                                    ruby=ruby, inline_marks=inline_marks, abbreviations=abbreviations,
+                                    image_figures=image_figures)
         finally:
             _CAPTIONS.reset(token)
+    if ruby:
+        # One flag for the whole document, like definition_lists below.
+        token = _RUBY.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans,
+                                    inline_marks=inline_marks, abbreviations=abbreviations,
+                                    image_figures=image_figures,
+                                    captions=captions, caption_labels=caption_labels)
+        finally:
+            _RUBY.reset(token)
     if image_figures:
         # One flag for the whole document, like definition_lists below.
         token = _IMAGE_FIGURES.set(True)
@@ -5657,9 +5749,31 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
             return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
                                     heading_ids=heading_ids, reserved_ids=reserved_ids,
                                     definition_lists=definition_lists, table_alignment=table_alignment,
-                                    bracketed_spans=bracketed_spans)
+                                    bracketed_spans=bracketed_spans,
+                                    inline_marks=inline_marks, abbreviations=abbreviations)
         finally:
             _IMAGE_FIGURES.reset(token)
+    if abbreviations:
+        # One set of definitions for the whole document, like definition_lists below.
+        content, found = _take_abbreviations(content)
+        token = _ABBREVIATIONS.set((_abbreviation_pattern(found), found) if found else None)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans, inline_marks=inline_marks)
+        finally:
+            _ABBREVIATIONS.reset(token)
+    if inline_marks:
+        # One flag for the whole document, like definition_lists below.
+        token = _INLINE_MARKS.set(True)
+        try:
+            return markdown_to_html(content, raw_html=raw_html, attr_list=attr_list, fence_renderers=fence_renderers,
+                                    heading_ids=heading_ids, reserved_ids=reserved_ids,
+                                    definition_lists=definition_lists, table_alignment=table_alignment,
+                                    bracketed_spans=bracketed_spans)
+        finally:
+            _INLINE_MARKS.reset(token)
     if bracketed_spans:
         # One flag for the whole document, like definition_lists below.
         token = _BRACKETED_SPANS.set(True)
@@ -5759,10 +5873,23 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             text,
         )
         text = _FOOTNOTE_REF_RE.sub(replace_footnote, text)
+        if _RUBY.get():
+            text = _RUBY_RE.sub(lambda m: stash(f"<ruby>{_escape_html_text(m.group(1))}<rt>{_escape_html_text(m.group(2))}</rt></ruby>"),
+                                text)
+        defined = _ABBREVIATIONS.get()
+        if defined is not None:
+            pattern, titles = defined
+            text = "".join(part if index % 2 else pattern.sub(
+                lambda m: stash(f'<abbr title="{html_module.escape(titles[m.group()], quote=True)}">'
+                                f"{_escape_html_text(m.group())}</abbr>"), part)
+                for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
         text = _escape_html_text(text)
         text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
         text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
         text = _STRIKETHROUGH_RE.sub(r"<del>\1</del>", text)
+        if _INLINE_MARKS.get():
+            for mark_re, mark_html in _INLINE_MARK_RES:
+                text = mark_re.sub(mark_html, text)
         for index, snippet in enumerate(placeholders):
             text = text.replace(f"\x00PH{index}\x00", snippet)
         return text

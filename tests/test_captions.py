@@ -183,3 +183,15 @@ def test_table_alignment_passes_through_with_captions():
 
 def test_bracketed_spans_passes_through_with_captions():
     assert cap('| a |\n|---|\n| 1 |\nTable: [x]{.info}\n', bracketed_spans=True) == '<table>\n<caption>表1\u3000<span class="md-tone md-tone-info">x</span></caption>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n'
+
+
+def test_ruby_passes_through_with_captions():
+    assert cap('| a |\n|---|\n| 1 |\nTable: {漢字|かんじ}\n', ruby=True) == '<table>\n<caption>表1\u3000<ruby>漢字<rt>かんじ</rt></ruby></caption>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n'
+
+
+def test_inline_marks_passes_through_with_captions():
+    assert cap('| a |\n|---|\n| 1 |\nTable: ==x==\n', inline_marks=True) == '<table>\n<caption>表1\u3000<mark>x</mark></caption>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n'
+
+
+def test_abbreviations_passes_through_with_captions():
+    assert cap('*[HTML]: HyperText\n\n| a |\n|---|\n| 1 |\nTable: HTML\n', abbreviations=True) == '<table>\n<caption>表1\u3000<abbr title="HyperText">HTML</abbr></caption>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n'

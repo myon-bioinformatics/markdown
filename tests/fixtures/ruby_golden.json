@@ -1,0 +1,49 @@
+{
+ "cases": {
+  "alert": {
+   "sha256": "fa5373d0021f5c91519be66ee802026b7c2c63290918b437dc278e5b8b815ea0",
+   "source": "> [!NOTE]\n> {漢字|かんじ}\n"
+  },
+  "code-link": {
+   "sha256": "128bc007c24be36bee3ad9c527a3a3ad960d1db2643f5773dfe06d3c5528d735",
+   "source": "`{a|b}` {`c`|d} [x](https://e.com/{a|b})\n"
+  },
+  "escape": {
+   "sha256": "40c50094af59d92708799059f49e641ea86b7b25ff90f13f42f99209f3558003",
+   "source": "{<img src=x onerror=alert(1)>|<b>}\n"
+  },
+  "excluded": {
+   "sha256": "75c29a04e2ec757bc2f0106f888558e68707b37ecb8314d5aeec4529eb0d4627",
+   "source": "{: .c} {#id|x} {.c|y} { a|b} {a |b} {a| b} {a|b } {|b} {a|} {a|b|c}\n"
+  },
+  "fenced": {
+   "sha256": "55a5d2a474a1c5507e38f54382bea7bb132869266f25b6976802c31ffc507268",
+   "source": "```\n{a|b}\n```\n"
+  },
+  "heading": {
+   "sha256": "b2d2c776bbafcfbc339135e282dcdedc151bd430dc9d5a31ab345519dfcdc21d",
+   "source": "# {漢字|かんじ}\n"
+  },
+  "ial": {
+   "sha256": "665838e5394e1e0558c15de8e2f876162ec1109530fd77ba0ee6eb781ca02aa4",
+   "source": "# h {#id}\n\npara {: .c}\n"
+  },
+  "nested": {
+   "sha256": "39fe8e3d80174592744bf76f4f77789480492a1110e5bbc491e05bdb81fbd3cf",
+   "source": "**{東京|とうきょう}** と *{大阪|おおさか}*\n"
+  },
+  "ruby": {
+   "sha256": "306fe1f52c8bfa97eae58eb1f10cbd066b3fa28523be8af5c5e72e14821ce492",
+   "source": "{漢字|かんじ}を読む\n"
+  },
+  "table": {
+   "sha256": "d3109129d89a023a7ce95cae98703f54aece3a421a7d4ee4018a7f3eb7744749",
+   "source": "| a |\n| --- |\n| {漢字|かんじ} |\n"
+  },
+  "unclosed": {
+   "sha256": "6d9be3cf3e07811985ef780afbc34cd863102f45d7d0bc0b1a4e42c51e46b266",
+   "source": "{a|b\n"
+  }
+ },
+ "origin_main": "88dc950491fd2923275e0947f1cb15de83b87bac"
+}
