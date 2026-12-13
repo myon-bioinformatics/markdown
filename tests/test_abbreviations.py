@@ -73,6 +73,13 @@ def test_boundaries_apply_only_to_ascii_word_edges():
     assert ab("*[ai]: x\n\nAI ai\n") == '<p>AI <abbr title="x">ai</abbr></p>\n'
 
 
+def test_definition_spacing_and_symbol_edges():
+    assert ab("*[A]: b c  \t\n\nA\n") == '<p><abbr title="b c">A</abbr></p>\n'
+    assert ab("*[A]:b\n\nA\n") == '<p><abbr title="b">A</abbr></p>\n'
+    assert ab("*[C++]: c\n\nC++x xC++\n") == '<p><abbr title="c">C++</abbr>x xC++</p>\n'
+    assert ab("*[.NET]: n\n\nA.NET .NETs\n") == '<p>A<abbr title="n">.NET</abbr> .NETs</p>\n'
+
+
 def test_a_definition_line_between_lines_joins_them():
     assert ab("para\n*[A]: b\nnext A\n") == '<p>para next <abbr title="b">A</abbr></p>\n'
 
