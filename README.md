@@ -359,16 +359,11 @@ states its contract.
   `markdown_to_html` (ANSI SGR, OSC 8 links, box-drawing tables aligned by
   display width; source text cannot inject escapes; `color=False` for pipes).
   Same source, two renderers: semantics in the Markdown/TOON, presentation in
-  the renderer. With a caller-supplied TOON codec (`toon=`), TOON figures
-  render as frames (コマ): `figure_frames(kind, value)` reduces a decoded
-  figure to JSON-able `{"kind", "title", "label", "lines"}` frames —
-  `terminal` (one frame per moment), `checklist` (☐/◐/☑), `diagram`
-  (card rows + `source → target` edges), `graph`, `grid`, `panel`
-  (its figures in order), `math` (a plain-text expression line), and
-  `multi-series` (one summary line per series). The terminal draws frames
-  with box characters; `frames_to_html` emits the same frames as semantic
-  `<figure>`/`<figcaption>`/`<pre>` with no CSS/JS, so frames work on the
-  web too and other repositories can render them their own way. Footnotes
+  the renderer. Figures are drawn by their owners through `fence_renderers`,
+  the same hook as `markdown_to_html`: pass, for example, ascii_artist's
+  `figure_fence_renderer("ansi")` for `ascii-figure` fences, or a
+  `toon_fence_renderer` whose callbacks return text, and the terminal shows
+  what the owner drew; a renderer returns `None` for a fence its owner has no text form for, and such a fence, like one with no renderer, stays source. Footnotes
   are numbered in reference order and collected at the end, `:::details`
   becomes a `▸ summary` line with an indented body, and inline/display
   math plus `latex`/`mathml` fences get a plain-text approximation. Not

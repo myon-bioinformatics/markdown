@@ -1392,7 +1392,7 @@ class _FakeToon:
     def __init__(self, document: object) -> None:
         self.document = document
 
-    def loads(self, text: str, *, strict: bool = False) -> object:
+    def loads(self, text: str, *, strict: bool = False, object_hook=None) -> object:
         assert strict
         return self.document
 
@@ -1408,58 +1408,43 @@ TERMINAL_FIGURE = {
 }
 
 
-def test_figure_frames_terminal_is_json_able() -> None:
-    frames = md.figure_frames("terminal", TERMINAL_FIGURE["terminal"])
-    assert frames[0] == {
-        "kind": "terminal", "title": "受付の待ち行列（模式）",
-        "label": "⏱️ 0分", "lines": ["🟦🟦⬜  待ち 2人", "受付 → 窓口"],
+def test_markdown_to_terminal_draws_fences_with_the_callers_renderers() -> None:
+    seen = []
+
+    def frames(value: dict) -> str:
+        seen.append(value["title"])
+        return "".join(f"┌─ {frame['label']}\n" + "".join(f"│ {line}\n" for line in frame["lines"])
+                       for frame in value["frames"])
+
+    renderers = {
+        "toon": md.toon_fence_renderer(_FakeToon(TERMINAL_FIGURE), value_renderers={"terminal": frames}),
+        "ascii-figure": lambda body: "\x1b[1mbold\x1b[0m\n",
     }
-    assert len(frames) == 2
-    assert md.figure_frames("math", {"frac": ["x", 2]})[0]["lines"] == ["(x)/(2)"]
-    assert md.figure_frames("unknown-kind", {"frac": ["x", 2]}) == []
-    assert md.figure_frames("terminal", "not a dict") == []
-
-
-def test_markdown_to_terminal_renders_toon_frames() -> None:
-    source = "```toon\nterminal:\n  title: 受付の待ち行列（模式）\n```\n"
-    out = md.markdown_to_terminal(source, color=False, toon=_FakeToon(TERMINAL_FIGURE))
-    lines = out.splitlines()
-    assert "┌─ 受付の待ち行列（模式） ⏱️ 0分" in lines
-    assert "│ 🟦🟦⬜  待ち 2人" in lines
-    assert "┌─ 受付の待ち行列（模式） ⏱️ 5分" in lines
-    assert lines.count("└─") == 2
-    # Without a codec the fence stays literal source text.
+    source = ("```toon\nterminal:\n  title: 受付\n```\n\n```ascii-figure\n{}\n```\n\n"
+              ":::details 中身\n```ascii-figure\n{}\n```\n:::\n")
+    lines = md.markdown_to_terminal(source, color=False, fence_renderers=renderers).splitlines()
+    assert seen == ["受付の待ち行列（模式）"]
+    assert "┌─ ⏱️ 0分" in lines and "│ 🟦🟦⬜  待ち 2人" in lines and "┌─ ⏱️ 5分" in lines
+    # The owner's own SGR is kept (it is trusted, like markdown_to_html's callbacks), also inside details.
+    assert lines.count("\x1b[1mbold\x1b[0m") == 1 and "  \x1b[1mbold\x1b[0m" in lines
+    # Without a renderer the fence stays literal source text.
     plain = md.markdown_to_terminal(source, color=False)
-    assert "┌─ toon" in plain and "terminal:" in plain
+    assert "┌─ toon" in plain and "terminal:" in plain and "┌─ ascii-figure" in plain
 
 
-def test_figure_frames_checklist_diagram_panel() -> None:
-    checklist = md.figure_frames("checklist", {
-        "title": "申請の進め方",
-        "sections": [{"heading": "確認すること", "items": [
-            {"label": "原稿を用意", "state": "done", "note": "根拠も一緒に。"},
-            {"label": "内容を審査", "state": "doing"},
-            {"label": "結果を共有", "state": "todo"},
-        ]}],
-    })
-    assert checklist[0]["lines"] == [
-        "確認すること", "☑ 原稿を用意 — 根拠も一緒に。", "◐ 内容を審査", "☐ 結果を共有",
-    ]
-    diagram = md.figure_frames("diagram", {
-        "title": "流れ",
-        "nodes": [{"id": "q", "label": "検査方式"}, {"id": "hit", "label": "結果を復元"}],
-        "rows": [["q"], ["hit"]],
-        "edges": [{"source": "q", "target": "hit", "label": "保存済み"}],
-    })
-    assert diagram[0]["lines"] == ["[検査方式]", "[結果を復元]", "検査方式 → 結果を復元（保存済み）"]
-    panel = md.figure_frames("panel", {
-        "title": "比較", "caption": "注記。",
-        "figures": [{"grid": {"title": "正常", "matrix": [[0, 1, 0]],
-                              "items": [{"value": 0, "char": "M"}, {"value": 1, "char": "H"}],
-                              "caption": "異常候補なし"}}],
-    })
-    assert [frame["kind"] for frame in panel] == ["panel", "grid"]
-    assert panel[1]["lines"] == ["MHM", "異常候補なし"]
+def test_markdown_to_terminal_refuses_bad_fence_renderers() -> None:
+    with pytest.raises(ValueError):
+        md.markdown_to_terminal("x\n", fence_renderers={"bad lang": str})
+    with pytest.raises(ValueError):
+        md.markdown_to_terminal("x\n", fence_renderers={"toon": "not callable"})
+    with pytest.raises(ValueError):
+        md.markdown_to_terminal("```toon\nx\n```\n", fence_renderers={"toon": lambda body: b"bytes"})
+    # None: the owner has no text form for this fence, so it stays source.
+    declined = md.markdown_to_terminal("```toon\nchart: 1\n```\n", color=False, fence_renderers={"toon": lambda body: None})
+    assert "┌─ toon" in declined and "│ chart: 1" in declined
+    with pytest.raises(RuntimeError):
+        md.markdown_to_terminal("```toon\nx\n```\n",
+                                fence_renderers={"toon": lambda body: (_ for _ in ()).throw(RuntimeError("owner"))})
 
 
 def test_markdown_to_terminal_collects_footnotes() -> None:
@@ -1515,35 +1500,6 @@ def test_markdown_to_terminal_math_approximation() -> None:
     assert "式 β_1 = E - V と価格 $5 と $10。" in out
     assert "    x = (-b ± √(b^2 - 4ac))/(2a)" in out
     assert "    α × β" in out
-
-
-def test_figure_frames_math_and_multi_series() -> None:
-    math = md.figure_frames("math", {"title": "分数", "frac": [{"plus": ["a", "b"]}, 2]})
-    assert math == [{"kind": "math", "title": "分数", "label": "",
-                     "lines": ["(a + b)/(2)"]}]
-    series = md.figure_frames("multi-series", {
-        "title": "復元の完全性", "x_title": "セクション番号", "y_title": "異常信号",
-        "series": [
-            {"name": "正常", "x": [-0.5, 0.5, None, 2.5], "y": [0, 0, None, 0]},
-            {"name": "異常", "x": [0.5, 2.5], "y": [0, 1]},
-        ],
-    })
-    assert series[0]["lines"] == [
-        "セクション番号 / 異常信号",
-        "正常: 4点, x -0.5–2.5, y 0–0",
-        "異常: 2点, x 0.5–2.5, y 0–1",
-    ]
-
-
-def test_frames_to_html_is_semantic_and_escaped() -> None:
-    frames = md.figure_frames("terminal", {
-        "title": "<待ち行列>", "frames": [{"label": "0分", "lines": ["a < b & c"]}],
-    })
-    html = md.frames_to_html(frames)
-    assert html == (
-        '<figure data-kind="terminal"><figcaption>&lt;待ち行列&gt; 0分</figcaption>'
-        "<pre>a &lt; b &amp; c</pre></figure>"
-    )
 
 
 # ═══ · table data conversion ═════════════════════════════════════════════════════════════════════════════
