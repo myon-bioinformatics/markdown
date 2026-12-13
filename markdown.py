@@ -5395,12 +5395,33 @@ _INLINE_SPAN_TOKEN_RE = re.compile(
 )
 _INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
 # Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
+# A pair is a compiled pattern and the tag it wraps its content in; ^sup^ and ~sub~ also refuse content with punctuation.
 _INLINE_MARK_RES = (
-    (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), r"<kbd>\1</kbd>"),
-    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), r"<mark>\1</mark>"),
-    (re.compile(r"\^([^\s^\[\]]+)\^"), r"<sup>\1</sup>"),
-    (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), r"<sub>\1</sub>"),
+    (re.compile(r"(?<!\+)\+\+(?=[^\s+])([^\n]*?[^\s+])\+\+(?!\+)"), "kbd"),
+    (re.compile(r"(?<!=)==(?=[^\s=])((?:[^=\n]|=(?!=))*[^\s=])==(?!=)"), "mark"),
+    (re.compile(r"\^([^\s^\[\]]+)\^"), "sup"),
+    (re.compile(r"(?<!~)~([^\s~]+)~(?!~)"), "sub"),
 )
+# ASCII signs and the slash of an exponent stay allowed: 10^-3^, x^n+1^, e^-t/τ^ and 10^-3/2^ are one token each. The
+# Unicode minus U+2212 is a symbol (Sm), not punctuation, so 10^−3^ stays as it was.
+_SCRIPT_SIGNS = frozenset("-/+")
+
+
+def _script_content_allowed(content: str) -> bool:
+    """Whether ^…^ / ~…~ content holds no punctuation or separator (Unicode categories P* and Z*, any script, so 、。（）
+    and the rest are refused too) apart from the ASCII - / + of _SCRIPT_SIGNS. Without this, e^(−1)、e^(−1/2) pairs the
+    ^ after the first exponent with the ^ before the second and swallows the text between them."""
+    # The text is already escaped here, so &lt; and &gt; stand for < and >, which are symbols (Sm) and not punctuation.
+    plain = html_module.unescape(content)
+    return all(char in _SCRIPT_SIGNS or unicodedata.category(char)[0] not in "PZ" for char in plain)
+
+
+def _inline_mark_html(match: re.Match[str], tag: str) -> str:
+    """The marked HTML of one pair, or the pair unchanged when a sup/sub content is refused."""
+    content = match.group(1)
+    if tag in ("sup", "sub") and not _script_content_allowed(content):
+        return match.group(0)
+    return f"<{tag}>{content}</{tag}>"
 # The document's abbreviations as (pattern, {term: title}), or None when the option is off or nothing is defined.
 _ABBREVIATIONS: contextvars.ContextVar[tuple[re.Pattern[str], dict[str, str]] | None] = contextvars.ContextVar(
     "markdown_abbreviations", default=None)
@@ -5889,7 +5910,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         text = _STRIKETHROUGH_RE.sub(r"<del>\1</del>", text)
         if _INLINE_MARKS.get():
             for mark_re, mark_html in _INLINE_MARK_RES:
-                text = mark_re.sub(mark_html, text)
+                text = mark_re.sub(lambda match, tag=mark_html: _inline_mark_html(match, tag), text)
         for index, snippet in enumerate(placeholders):
             text = text.replace(f"\x00PH{index}\x00", snippet)
         return text
