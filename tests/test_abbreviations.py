@@ -171,3 +171,7 @@ def test_property_only_documents_with_a_definition_change_and_removing_abbr_tags
 def test_table_alignment_passes_through_with_abbreviations():
     shown = ab("*[A]: b\n\n| x |\n|:-:|\n| A |\n", table_alignment=True)
     assert '<td style="text-align:center"><abbr title="b">A</abbr></td>' in shown
+
+
+def test_bracketed_spans_passes_through_with_abbreviations():
+    assert ab('*[HTML]: HyperText\n\n[HTML]{.info}\n', bracketed_spans=True) == '<p><span class="md-tone md-tone-info"><abbr title="HyperText">HTML</abbr></span></p>\n'
