@@ -166,3 +166,8 @@ def test_property_only_documents_with_a_definition_change_and_removing_abbr_tags
         assert shown.count("<abbr") == shown.count("</abbr>"), repr(source)
         assert "*[A]: alpha" not in shown and "*[BC]: beta" not in shown or "<code>" in shown, repr(source)
     assert seen["changed"] > 100 and seen["same"] > 100, seen
+
+
+def test_table_alignment_passes_through_with_abbreviations():
+    shown = ab("*[A]: b\n\n| x |\n|:-:|\n| A |\n", table_alignment=True)
+    assert '<td style="text-align:center"><abbr title="b">A</abbr></td>' in shown
