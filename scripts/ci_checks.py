@@ -70,8 +70,16 @@ def cmd_frontend_env() -> int:
 
 
 def cmd_follow_main_check(root: Path) -> int:
-    """Stage fixed JUnit providers and run locked pytest for the current checkout."""
+    """Stage fixed JUnit providers and the JS mirror, then run locked pytest for the current checkout."""
     cmd_fetch_junit_providers(root)
+    # follow-main rewrites AGENTS.md, which the JS mirror reads: install it so those tests run, not skip.
+    mirror = _cli_args.run_command(
+        _cli_args.Command(["npm", "ci", "--prefix", "tests/mirror", "--no-audit", "--no-fund"]),
+        cwd=root,
+        capture=False,
+    )
+    if mirror.returncode != 0:
+        return int(mirror.returncode if mirror.returncode is not None else 1)
     env = os.environ.copy()
     env["PYTHONPATH"] = str(root / "build/shared")
     res = _cli_args.run_command(
@@ -91,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     fa.add_argument("--commit", default=os.environ.get("ASCII_ARTIST_COMMIT", ""), help="Source commit SHA.")
     fa.add_argument("--blob", default=os.environ.get("ASCII_ARTIST_BLOB", ""), help="Expected Git blob SHA-1.")
     sub.add_parser("frontend-env", help="Verify gradio, streamlit, and curl are available.")
-    sub.add_parser("follow-main-check", help="Stage fixed JUnit providers and run locked pytest.")
+    sub.add_parser("follow-main-check", help="Stage fixed JUnit providers and the JS mirror, then run locked pytest.")
     args = parser.parse_args(argv)
     if args.command == "fetch-junit-providers":
         return cmd_fetch_junit_providers(ROOT)

@@ -130,3 +130,26 @@ def test_provider_staging_uses_declared_paths_only(tmp_path, monkeypatch):
         assert {p.name: p.read_bytes() for p in shared.iterdir()} == {
             Path(path).name: data for path, data in payloads.items()
         }
+
+
+@pytest.mark.parametrize("install_code,expected,ran_pytest", [(0, 0, True), (7, 7, False), (None, 1, False)])
+def test_follow_main_check_installs_the_js_mirror_before_pytest(tmp_path, monkeypatch, install_code, expected, ran_pytest):
+    # The candidate that follow-main pushes rewrites AGENTS.md, which the JS mirror tests read:
+    # the check installs the mirror with the push CI's own command, and never tests without it.
+    import types
+    from scripts import ci_checks
+
+    calls = []
+
+    def run_command(command, **kwargs):
+        calls.append((command.argv, kwargs))
+        return types.SimpleNamespace(returncode=install_code if command.argv[0] == "npm" else 0)
+
+    monkeypatch.setattr(ci_checks, "cmd_fetch_junit_providers", lambda root: 0)
+    monkeypatch.setattr(ci_checks._cli_args, "run_command", run_command)
+    assert ci_checks.cmd_follow_main_check(tmp_path) == expected
+    install, install_kwargs = calls[0]
+    ci = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert f"run: {' '.join(install)}\n" in ci
+    assert install_kwargs["cwd"] == tmp_path
+    assert [argv[0] for argv, _ in calls] == (["npm", "uv"] if ran_pytest else ["npm"])
