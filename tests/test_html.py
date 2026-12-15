@@ -583,6 +583,15 @@ def test_extract_sections_skips_fenced_code_and_comments():
     assert md.extract_sections(DOC) == [{"level": 1, "title": "Title"}]
 
 
+
+def test_extract_sections_can_report_original_heading_lines():
+    text = "# Title\r\n~~~markdown\r\n## Code\r\n~~~\r\n<!--\r\n## Comment\r\n-->\r\n## Next"
+    assert md.extract_sections(text, line_numbers=True) == [
+        {"level": 1, "title": "Title", "line": 1},
+        {"level": 2, "title": "Next", "line": 8},
+    ]
+
+
 def test_extract_links_skips_code_and_comments_and_reports_autolinks():
     links = md.extract_links(DOC)
     assert [(link["style"], link["url"]) for link in links] == [
