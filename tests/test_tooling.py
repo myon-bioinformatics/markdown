@@ -401,8 +401,10 @@ def test_ci_verifies_lock_without_promote_or_update():
     assert jobs["resolve-vendor"]["permissions"] == jobs["test"]["permissions"] == {"contents": "read"}
     assert any(s.get("run") == "python -S .vendor-sync-tools/tools/vendor_sync.py check --manifest vendor.lock.json" for s in resolve)
     assert not any("vendor_sync.py recreate" in s.get("run", "") for steps in (resolve, test) for s in steps)
-    needs = jobs["test"]["needs"]
-    assert "resolve-vendor" in ([needs] if isinstance(needs, str) else needs)
+    # test does not wait for resolve-vendor: it repeats the same check itself, before pytest (asserted below).
+    assert jobs["test"]["needs"] == jobs["resolve-vendor"]["needs"] == "changes"
+    assert jobs["test"]["if"] == jobs["resolve-vendor"]["if"]
+    assert {"resolve-vendor", "test"} <= set(jobs["failure-identity"]["needs"])
     assert not any(
         command in s.get("run", "")
         for steps in (resolve, test)
@@ -414,6 +416,8 @@ def test_ci_verifies_lock_without_promote_or_update():
     load = next(i for i, s in enumerate(test) if s.get("name") == "Verify enrolled GHI is stdlib-loadable")
     tests = [i for i, s in enumerate(test) if "pytest " in s.get("run", "")]
     assert tests and verify < load < min(tests)
+    assert test[verify]["run"] == "python -S .vendor-sync-tools/tools/vendor_sync.py check --manifest vendor.lock.json"
+    assert "if" not in test[verify]
     assert test[load]["run"] == GHI_LOAD_COMMAND
     pins = [
         s["with"]["ref"]
