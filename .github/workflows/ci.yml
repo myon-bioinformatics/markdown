@@ -178,7 +178,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: frontend-junit-all
+          # junit- prefix: failure-identity collects this report (artifact-pattern junit-*).
+          name: junit-frontend-all
           path: build/junit/frontend-all.xml
           if-no-files-found: error
           retention-days: 14
@@ -202,7 +203,7 @@ jobs:
     with:
       producer-failed: ${{ contains(needs.*.result, 'failure') }}
       commit-sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      expected-reports: '["junit-py3.15/pytest-3.15.xml"]'
+      expected-reports: '["junit-py3.15/pytest-3.15.xml","junit-frontend-all/frontend-all.xml"]'
       artifact-pattern: "junit-*"
       output-artifact: "failure-identity"
 

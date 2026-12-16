@@ -153,7 +153,8 @@ JOBS = {
     }
 }
 EXPECTED_REPORTS = [
-    "junit-py3.15/pytest-3.15.xml"
+    "junit-py3.15/pytest-3.15.xml",
+    "junit-frontend-all/frontend-all.xml"
 ]
 
 
@@ -190,6 +191,14 @@ class CiPythonSetupTests(unittest.TestCase):
         match = re.search(r"expected-reports: '([^']+)'", fleet.workflow_job(ROOT, "failure-identity"))
         self.assertIsNotNone(match)
         self.assertEqual(json.loads(match.group(1)), EXPECTED_REPORTS)
+        # Each expected report is uploaded, even on failure, by a job the collector waits for;
+        # the locked baseline keeps its own locked- name outside the collector's junit-* pattern.
+        collector = fleet.workflow_job(ROOT, "failure-identity")
+        self.assertIn('artifact-pattern: "junit-*"', collector)
+        frontend = fleet.workflow_job(ROOT, "frontend-mock-pytest-latest")
+        self.assertRegex(frontend, r"if: always\(\)\n(?:.*\n)*?\s+name: junit-frontend-all\n\s+path: build/junit/frontend-all\.xml\n\s+if-no-files-found: error")
+        self.assertIn("frontend-mock-pytest-latest", re.search(r"needs: \[([^\]]+)\]", collector).group(1))
+        self.assertNotIn("name: junit-", fleet.workflow_job(ROOT, "vendor-locked"))
 
     def test_locked_baseline_and_runtime_floor_are_preserved(self):
         locked = fleet.workflow_job(ROOT, "vendor-locked")
