@@ -103,11 +103,11 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics.github.io",
       "ref": "main",
-      "commit": "3db303d219258d483fadfeb0057344143d32554e",
-      "source": "docs/rich-markdown.md",
+      "commit": "dc4c173ef472aa2dc4eb9927588646252c0a7fe6",
+      "source": "docs/handbook.md",
       "destination": "tests/fixtures/rich-markdown.md",
-      "blob_sha": "e50aff4445bfe16102e8761ed8ac01220477b2db",
-      "sha256": "9b02e93b6bad587e34ecab3139e6a4e41ffc3c6ca3a39664e9a414f95daeed27"
+      "blob_sha": "ebb35f53e93ec6d74cfc11dc861cdffd119de05e",
+      "sha256": "a1ee4b6ce99d50be5d2de27d4d73d1eb0cddc606fce3d708e671aa5350c29cb3"
     }
   ]
 }
