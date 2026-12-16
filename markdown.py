@@ -74,6 +74,7 @@ __all__ = [
     "footnote_ref",
     "footnote",
     "code_block",
+    "ToonValueRenderer",
     "toon_fence_renderer",
     "mermaid_block",
     "extract_mermaid_blocks",
@@ -1960,6 +1961,20 @@ def code_block(code: str, lang: str = "", *, fence_char: str = "`") -> str:
     return f"{fence}{lang}\n{code}\n{fence}\n"
 
 
+@dataclass(frozen=True, slots=True)
+class ToonValueRenderer:
+    """A host-selected value callback with a larger UTF-8 source budget."""
+    render: Callable[[Any], str | None]
+    max_bytes: int
+
+    def __post_init__(self):
+        if not callable(self.render) or type(self.max_bytes) is not int or self.max_bytes <= 65536:
+            raise ValueError("expected a callable and a byte budget above 64 KiB")
+
+    def __call__(self, value):
+        return self.render(value)
+
+
 def toon_fence_renderer(
     toon: Any, *,
     text_renderers: Mapping[str, Callable[[str], str]] | None = None,
@@ -1985,6 +2000,9 @@ def toon_fence_renderer(
     ):
         raise ValueError("expected distinct named TOON renderers")
 
+    extended = {name: callback.max_bytes for name, callback in value_callbacks.items()
+                if isinstance(callback, ToonValueRenderer)}
+
     def render(body: str) -> str:
         if not isinstance(body, str):
             raise ValueError("TOON fence requires text")
@@ -1993,7 +2011,13 @@ def toon_fence_renderer(
         except UnicodeError as exc:
             raise ValueError("invalid UTF-8 TOON") from exc
         if size > 65536:
-            raise ValueError("TOON fence byte limit exceeded")
+            # Admit only explicit host keys before decoding. The codec still
+            # determines the actual key, which must match the same allowance.
+            header = body.lstrip()
+            admitted = {key for key, limit in extended.items()
+                        if size <= limit and header.startswith((key + ":", key + "["))}
+            if not admitted:
+                raise ValueError("TOON fence byte limit exceeded")
         remaining = 8192
 
         def bounded_object(value):
@@ -2009,6 +2033,8 @@ def toon_fence_renderer(
         name, value = next(iter(document.items()))
         if not isinstance(name, str):
             raise ValueError("TOON renderer is not selected by the host")
+        if size > 65536 and name not in admitted:
+            raise ValueError("TOON fence byte limit exceeded")
         if name in value_callbacks:
             return value_callbacks[name](value)
         if name not in text_callbacks:
