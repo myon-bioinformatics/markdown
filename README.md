@@ -200,6 +200,10 @@ fence API. Only the caller's selected names are accepted; the input cannot
 register code or import providers. The codec is optional and never imported
 by Markdown. The transport limits are 64 KiB UTF-8 input, 8,192 completed
 object/member units and 256 KiB UTF-8 JSON transfer to text callbacks.
+For a large asset, register its value callback as
+`ToonValueRenderer(draw, max_bytes=source_budget)`. Only that key in plain
+`key:` or `key[n]:` form gets the larger input budget. The strict codec,
+object count and all other callbacks keep their existing checks.
 The producer remains responsible for its own data bounds and validation.
 
 ## Distribution and vendoring names

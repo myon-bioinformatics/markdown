@@ -204,6 +204,30 @@ class ToonFenceRendererTests(unittest.TestCase):
             md.toon_fence_renderer(SimpleNamespace(loads=decoder),
                                    value_renderers={"x": value}, text_renderers={"x": text})
 
+    def test_large_value_budget_is_local_to_one_trusted_renderer(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        decoder = Mock(return_value={"art": "ok"})
+        body = "art[1]: " + "画" * 90000
+        limit = len(body.encode())
+        for bad in (True, None, 65536, float("inf")):
+            with self.assertRaises(ValueError):
+                md.ToonValueRenderer(str, bad)
+        render = md.toon_fence_renderer(SimpleNamespace(loads=decoder),
+            value_renderers={"art": md.ToonValueRenderer(str, limit), "math": str},
+            text_renderers={"chart": str})
+        for refused in (body + "a", "artist:" + body, "math:" + body, "chart:" + body):
+            with self.assertRaisesRegex(ValueError, "byte limit"):
+                render(refused)
+        decoder.assert_not_called()
+        self.assertEqual(render(body), "ok")
+        self.assertEqual(render("art: " + "画" * 90000), "ok")
+        decoder.return_value = {"math": "wrong"}
+        with self.assertRaisesRegex(ValueError, "byte limit"):
+            render(body)
+        self.assertEqual(render("math: x"), "wrong")
+
     def test_transport_budgets_and_call_local_reset(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
