@@ -157,7 +157,22 @@ alternative for platforms with Mermaid support. The caller can read/write
 the Markdown using existing strings, paths, temporary files, or QueRyu cache,
 without this library needing to know which storage was used.
 Only a complete fence with exactly the registered language delegates; invalid
-producer data raises the producer error. Callback HTML is trusted by the
+producer data raises the producer error.
+The same registered callbacks work inside `:::details Summary` disclosures,
+including `toon`, without enabling raw HTML. Without a callback, the fence
+remains readable code. For example, with a host that registers `math`:
+
+~~~~markdown
+:::details 数式の詳細
+
+```toon
+math:
+  frac[2]: x,2
+```
+
+:::
+~~~~
+ Callback HTML is trusted by the
 caller, not a generic raw-HTML opt-in. Block IAL is supported. For trusted
 authored layouts, `raw_html=True` also lets `markdown="1"` containers assemble
 Markdown and registered figures into one HTML fragment. Ordinary prose keeps

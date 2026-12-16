@@ -31,6 +31,47 @@ class FenceRendererTests(unittest.TestCase):
         self.assertEqual(result.count('class="footnotes"'), 1)
         self.assertIn("footnote", result)
 
+    def test_details_delegate_registered_fences_in_order(self):
+        body = "日本語 & <script>\n:::\nvalue"
+        rendered = '<figure data-note="&amp;lt;">描画</figure>\n'
+        source = (":::details 詳細\n\nBefore\n\n" + fence("custom", body, "~~~~") +
+                  "\nAfter\n:::\n\n" + fence("custom", "outside"))
+        for options in ({}, {"attr_list": True}, {"raw_html": True},
+                        {"raw_html": True, "attr_list": True}):
+            calls = []
+            def render(value):
+                calls.append(value)
+                return rendered
+            with self.subTest(options=options):
+                result = md.markdown_to_html(source, fence_renderers={"custom": render}, **options)
+                self.assertEqual(calls, [body, "outside"])
+                self.assertIn("<summary>詳細</summary>", result)
+                self.assertLess(result.index("<p>Before</p>"), result.index(rendered))
+                self.assertLess(result.index(rendered), result.index("<p>After</p>"))
+                self.assertLess(result.index("</details>"), result.rindex(rendered))
+                self.assertNotIn("<script>", result)
+        terminal = md.markdown_to_terminal(source, color=False,
+            fence_renderers={"custom": lambda value: "描画: " + value.splitlines()[0]})
+        self.assertIn("描画: 日本語", terminal)
+        self.assertIn("描画: outside", terminal)
+
+    def test_details_unregistered_and_invalid_fences_remain_escaped(self):
+        def no_call(value):
+            self.fail("renderer must not be called")
+        for block in (fence("unknown", "<script>"),
+                      fence("custom extra", "<script>"),
+                      "\x60\x60\x60custom\n<script>\n",
+                      "\x60\x60\x60custom\n<script>\n\x60\x60\x60extra\n"):
+            source = ":::details More\n" + block + ":::\n"
+            with self.subTest(block=block):
+                result = md.markdown_to_html(source, fence_renderers={"custom": no_call})
+                self.assertIn("<pre><code", result)
+                self.assertIn("&lt;script&gt;", result)
+                self.assertNotIn("<script>", result)
+        with self.assertRaises(json.JSONDecodeError):
+            md.markdown_to_html(":::details More\n" + fence("custom", "broken") + ":::\n",
+                                fence_renderers={"custom": json.loads})
+
     def test_default_unknown_and_malformed_fences_remain_code(self):
         def no_call(value):
             self.fail("renderer must not be called")
@@ -162,6 +203,11 @@ assert "<script>" not in body and "&lt;script&gt;" in body
 assert 'data-flow-connector="both"' in body and 'data-flow-align="start"' in body
 assert 'content:"↓↑"' in aa.flow_fragment_css(theme="modern")
 assert "<pre><code" in md.markdown_to_html(source)
+folded = md.details("図の詳細", source)
+folded_body = md.markdown_to_html(folded, fence_renderers={"ascii-flow": aa.flow_fence_html})
+assert body.rstrip("\\n") in folded_body
+assert folded_body.index("<summary>図の詳細</summary>") < folded_body.index(body.rstrip("\\n"))
+assert folded_body.index(body.rstrip("\\n")) < folded_body.index("</details>")
 print(hashlib.sha256(body.encode()).hexdigest())
 '''
         run = subprocess.run([sys.executable, "-I", "-S", "-c", code, str(root), str(producer)],
@@ -186,7 +232,13 @@ class ToonFenceRendererTests(unittest.TestCase):
         self.assertEqual(md.markdown_to_html(fence("toon", source),
                          fence_renderers={"toon": callback}), "<figure>math</figure>\n")
         decoder.assert_called_once_with(source, strict=True, object_hook=ANY)
-        value.assert_called_once_with({"frac": ["x", 2]})
+        self.assertEqual(md.markdown_to_html(md.details("数式", fence("toon", source)),
+                         fence_renderers={"toon": callback}),
+                         "<details>\n<summary>数式</summary>\n<figure>math</figure>\n</details>\n")
+        self.assertEqual(decoder.call_count, 2)
+        decoder.assert_called_with(source, strict=True, object_hook=ANY)
+        self.assertEqual(value.call_count, 2)
+        value.assert_called_with({"frac": ["x", 2]})
         text.assert_not_called()
         decoder.return_value = {"blocks": [{"text": "日本語"}]}
         self.assertEqual(callback("blocks"), "<figure>blocks</figure>")
@@ -197,7 +249,7 @@ class ToonFenceRendererTests(unittest.TestCase):
             decoder.return_value = document
             with self.assertRaises(ValueError):
                 callback("invalid")
-        self.assertEqual(value.call_count, 1)
+        self.assertEqual(value.call_count, 2)
         self.assertEqual(text.call_count, 1)
         self.assertIn("language-toon", md.markdown_to_html(fence("toon", source)))
         with self.assertRaises(ValueError):
