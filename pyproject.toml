@@ -9,6 +9,11 @@ description = "Stdlib-only Markdown helpers"
 requires-python = ">=3.12"
 dependencies = []
 
+
+# Source-checkout entry points for OLNM; does not install or package this repository.
+[project.entry-points."olnm.checkout"]
+md-market = "markdown:_main"
+
 [dependency-groups]
 # The shared diagnostics page (pysaiyanweboo.repository_diagnostics_page); move the pin with: uv lock --upgrade-package pysaiyanweboo
 pages = ["pysaiyanweboo @ git+https://github.com/myon-bioinformatics/PySaiyanWeBoo@main"]
