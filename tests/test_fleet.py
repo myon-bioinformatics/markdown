@@ -26,8 +26,8 @@ REQUIRED_BINDINGS = {
     "vendor/MAKIMONO-LICENSE": ("myon-bioinformatics/MAKIMONO", "LICENSE"),
     "vendor/github_public_resolver.py": ("myon-bioinformatics/MAKIMONO", "makimonolib/github_public_resolver.py"),
     "vendor/fleet_check.py": (fleet.PARENT, "tools/fleet_check.py"),
-    # 🔁 the portfolio's unified rich Markdown manuscript is the upstream of this fixture (no LICENSE file there to record)
-    "tests/fixtures/rich-markdown.md": ("myon-bioinformatics/myon-bioinformatics.github.io", "docs/site.md"),
+    # 🔁 the portfolio's rich Markdown page is the upstream of this fixture (no LICENSE file there to record)
+    "tests/fixtures/rich-markdown.md": ("myon-bioinformatics/myon-bioinformatics.github.io", "docs/handbook.md"),
 }
 
 
