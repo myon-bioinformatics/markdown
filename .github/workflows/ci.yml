@@ -110,7 +110,7 @@ jobs:
         run: python -S vendor/gh_identity.py capabilities
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.15.0'
+          node-version: '26.15.1'
       - name: Install JS mirror readers (no browser)
         run: npm ci --prefix tests/mirror --no-audit --no-fund
       - name: Stage verified JUnit test providers
@@ -304,5 +304,5 @@ jobs:
       contents: write
     with:
       agents-check-cron: "27 0-20,22-23 * * *"
-      node-version: "26.15.0"
+      node-version: "26.15.1"
       check: python -S scripts/ci_checks.py follow-main-check
