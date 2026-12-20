@@ -153,3 +153,9 @@ def test_follow_main_check_installs_the_js_mirror_before_pytest(tmp_path, monkey
     assert f"run: {' '.join(install)}\n" in ci
     assert install_kwargs["cwd"] == tmp_path
     assert [argv[0] for argv, _ in calls] == (["npm", "uv"] if ran_pytest else ["npm"])
+    if ran_pytest:
+        # Without --junitxml the pytest command is unchanged; with it, the candidate's report is the only addition.
+        plain = calls[-1][0]
+        assert not any(arg.startswith("--junitxml") for arg in plain)
+        assert ci_checks.cmd_follow_main_check(tmp_path, "out dir/follow-main-junit.xml") == expected
+        assert list(calls[-1][0]) == [*plain, "--junitxml=out dir/follow-main-junit.xml"]

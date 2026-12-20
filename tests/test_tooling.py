@@ -679,6 +679,24 @@ def test_runtime_floor_runs_on_the_default_runner_without_skipping_behavior():
     assert handoff['needs'] == ['runtime', 'follow-main']
     assert handoff['with']['log-only'] is True
     assert handoff['with']['producer-failed'] == "${{ contains(needs.*.result, 'failure') }}"
+    # A red follow-main candidate keeps its JUnit and gets its own collector under the candidate commit;
+    # the product collector (failure-identity) never imports it under the event SHA.
+    follow = ci['jobs']['follow-main']
+    assert follow['with']['junit-report'] is True
+    assert follow['with']['check'] == 'python -S scripts/ci_checks.py follow-main-check --junitxml "$RUNNER_TEMP/follow-main-junit.xml"'
+    collector = ci['jobs']['failure-identity']
+    assert 'follow-main' not in collector['needs'] and 'follow-main' not in collector['with']['expected-reports']
+    candidate = ci['jobs']['follow-main-failure-identity']
+    assert candidate['needs'] == ['follow-main']
+    assert candidate['if'] == "${{ !cancelled() && contains(needs.*.result, 'failure') }}"
+    assert candidate['permissions'] == collector['permissions'] == {'contents': 'read', 'actions': 'read'}
+    assert candidate['uses'] == collector['uses']
+    assert candidate['with'] == {
+        'expected-reports': """${{ format('["junit-follow-main-{0}/follow-main-junit.xml"]', github.run_attempt) }}""",
+        'output-artifact': "${{ format('follow-main-failure-identity-{0}', github.run_attempt) }}",
+        'producer-failed': collector['with']['producer-failed'],
+        'commit-sha': '${{ needs.follow-main.outputs.tested-commit-sha }}',
+    }
     assert ci['jobs']['test']['strategy']['matrix']['python-version'] == ['3.15']
 
 

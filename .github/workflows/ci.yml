@@ -305,4 +305,20 @@ jobs:
     with:
       agents-check-cron: "27 0-20,22-23 * * *"
       node-version: "26.15.1"
-      check: python -S scripts/ci_checks.py follow-main-check
+      junit-report: true
+      check: python -S scripts/ci_checks.py follow-main-check --junitxml "$RUNNER_TEMP/follow-main-junit.xml"
+
+  # A red follow-main candidate keeps its own JUnit (junit-follow-main-<attempt>), apart from the product reports of
+  # failure-identity: this collector reads it under the candidate commit, so the failing test is named without the job log.
+  follow-main-failure-identity:
+    needs: [follow-main]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-junit-identity.yml@main
+    with:
+      expected-reports: ${{ format('["junit-follow-main-{0}/follow-main-junit.xml"]', github.run_attempt) }}
+      output-artifact: ${{ format('follow-main-failure-identity-{0}', github.run_attempt) }}
+      producer-failed: ${{ contains(needs.*.result, 'failure') }}
+      commit-sha: ${{ needs.follow-main.outputs.tested-commit-sha }}

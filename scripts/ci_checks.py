@@ -69,7 +69,7 @@ def cmd_frontend_env() -> int:
     return 0
 
 
-def cmd_follow_main_check(root: Path) -> int:
+def cmd_follow_main_check(root: Path, junitxml: str = "") -> int:
     """Stage fixed JUnit providers and the JS mirror, then run locked pytest for the current checkout."""
     cmd_fetch_junit_providers(root)
     # follow-main rewrites AGENTS.md, which the JS mirror reads: install it so those tests run, not skip.
@@ -83,7 +83,8 @@ def cmd_follow_main_check(root: Path) -> int:
     env = os.environ.copy()
     env["PYTHONPATH"] = str(root / "build/shared")
     res = _cli_args.run_command(
-        _cli_args.Command(["uv", "run", "--locked", "pytest", "-q"]),
+        # The candidate's JUnit names a failing test without opening the job log (reusable follow-main junit-report).
+        _cli_args.Command(["uv", "run", "--locked", "pytest", "-q", *([f"--junitxml={junitxml}"] if junitxml else [])]),
         cwd=root,
         env=env,
         capture=False,
@@ -99,7 +100,8 @@ def main(argv: list[str] | None = None) -> int:
     fa.add_argument("--commit", default=os.environ.get("ASCII_ARTIST_COMMIT", ""), help="Source commit SHA.")
     fa.add_argument("--blob", default=os.environ.get("ASCII_ARTIST_BLOB", ""), help="Expected Git blob SHA-1.")
     sub.add_parser("frontend-env", help="Verify gradio, streamlit, and curl are available.")
-    sub.add_parser("follow-main-check", help="Stage fixed JUnit providers and the JS mirror, then run locked pytest.")
+    fm = sub.add_parser("follow-main-check", help="Stage fixed JUnit providers and the JS mirror, then run locked pytest.")
+    fm.add_argument("--junitxml", default="", help="Write the candidate's JUnit report to this path.")
     args = parser.parse_args(argv)
     if args.command == "fetch-junit-providers":
         return cmd_fetch_junit_providers(ROOT)
@@ -108,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "frontend-env":
         return cmd_frontend_env()
     if args.command == "follow-main-check":
-        return cmd_follow_main_check(ROOT)
+        return cmd_follow_main_check(ROOT, args.junitxml)
     raise SystemExit(2)
 
 
