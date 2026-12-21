@@ -49,3 +49,20 @@ jobs:
       guide_assets: docs/evidence/browser.gif=demos/browser.gif
       guide_brand: markdown   # ♻️ icon and favicon from CaChereCyCle (markdown.icon / markdown.favicon)
       build: uv run --locked --only-group pages python scripts/markdown_repository_diagnostics.py _site   # 📦 this repository's own PSWB pin (pyproject.toml)
+
+  evidence:
+    # 🎞️ A main push re-records the README's browser.gif from its receipt's plan and commits it (no manual runs).
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+    uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-evidence-commit.yml@main
+    with:
+      gif: docs/evidence/browser.gif
+      receipt: docs/evidence/browser.json
+      record: --serve /tmp/site
+      # 💬 the chat demo serves on 7861 in the background while the GIF is recorded
+      prepare: |
+        GRADIO_SERVER_PORT=7861 nohup uv run --locked --only-group frontend-gradio python demos/chat_ui_demo.py > "$RUNNER_TEMP/gradio.log" 2>&1 &
+        uv run --no-project --with git+https://github.com/myon-bioinformatics/PySaiyanWeBoo python -c "import pysaiyanweboo as p; p.guide_site(site='/tmp/site', repository='myon-bioinformatics/markdown', **p.guide_inputs())"
+        uv run --locked --only-group pages python scripts/markdown_repository_diagnostics.py /tmp/site
+        timeout 180 bash -c 'until curl -sf http://127.0.0.1:7861/ > /dev/null; do sleep 2; done'
