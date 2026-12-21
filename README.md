@@ -10,6 +10,8 @@ A function-focused Python Markdown utility that runs on the standard library onl
 
 📘 [利用ガイド / Usage guide](https://myon-bioinformatics.github.io/markdown/) (GitHub Pages)
 
+[Performance evidence](#slotted-internal-scanner-records)
+
 ## GitHub About（推奨）
 
 > Stdlib-only Markdown helpers for Python: read/write, section extraction, and HTML↔Markdown utilities for URLs and images. Reusable functions with a small stdio CLI; verified by tests.
@@ -707,3 +709,38 @@ UTF-8 from stdin or an optional filename; output goes to stdout.
 Use `uvx --from 'git+https://github.com/myon-bioinformatics/markdown.git@main' md-market --help`
 for one-time use, or `uv add /absolute/path/to/markdown` for Python imports.
 Replace main with a reviewed full SHA for reproducibility. No frontend dependencies are installed.
+
+## Slotted internal scanner records
+
+The private frozen `_ScannedLine` record now uses dataclass slots. Its four fields,
+field defaults, equality and immutability remain unchanged; per-instance attribute
+dictionaries are removed. No dependencies or public API changes. Code relying on
+the private record's `__dict__` would need adaptation.
+
+The source runtime now requires Python 3.12 or newer, matching the installable
+project. Python 3.9 and 3.10 are no longer supported; the dependency-free CI lane
+continues to run the same behavior tests on Python 3.12-3.14.
+
+```sh
+uv run pytest -q tests/test_syntax.py -k ScannedLineStorageTests
+python -S -m scripts.benchmark_scanned_lines
+```
+
+The regression checks fence context, text, opening/closing flags, copy, pickle and
+frozen mutation errors. The pinned-baseline benchmark compares all field values on
+50000 lines and verifies a table-of-contents output with fenced headings.
+CPython 3.12.14/Linux, three traced allocation samples: baseline
+5248354/5246018/5246018 bytes versus 3646050 bytes each for slots (~30.5% lower).
+Input lines and imports excluded; raw evidence in the TOON below.
+This is scanner allocation reduction, not total RSS, faster parsing or build-time
+improvement. Full pytest remains in CI.
+
+~~~toon performance-evidence
+python: "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]"
+baseline_sha: cac8b72597e6b75d67653ee86a684707812406ca
+lines: 50000
+peak_bytes:
+  baseline[3]: 5248354,5246018,5246018
+  slotted[3]: 3646050,3646050,3646050
+scope: scanner allocations only; source lines/import excluded
+~~~
