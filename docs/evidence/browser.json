@@ -1,39 +1,39 @@
 {
   "schema": "btk-evidence-gif/2",
   "gif": "browser.gif",
-  "bytes": 97948,
-  "sha256": "1b7e3feb855975da42e1156b7b930ca747b403d5a0a8c9c855e5a5d07c63487b",
+  "bytes": 102462,
+  "sha256": "1bc11095d0da6ef5121c5d84f41c39bcffd823b9121eae4a85638cc72c4f4f13",
   "frames": 15,
   "canvas": "720x512",
-  "browser": "chromium 153.0.8010.12",
+  "browser": "chromium 159.0.8154.58",
   "executable": {
-    "source": "given",
-    "path": "/opt/pw-browsers/chromium-1243/chrome-linux64/chrome"
+    "source": "system",
+    "path": "/usr/bin/google-chrome"
   },
-  "recorded": "2026-11-24",
-  "commit": "583589b30b5f23f48f2f2dcbdcbf712539d1f57f",
+  "recorded": "2026-12-21",
+  "commit": "38b6ccab741e336f2589016d5d998bf9c31307d4",
   "stills": {
     "dir": null,
     "files": []
   },
   "encoder": {
     "module": "PySaiyanWeBoo gif.js",
-    "web_ui": "bbe5c0b0087f40ff3fffd53bec5111c2ba2d747d",
-    "bytes": 97948,
+    "web_ui": "5de1678610f550fc9befb9366333aa2ca0ad61f0",
+    "bytes": 102462,
     "frames": 15,
     "colors": 255,
     "thin": 0,
     "attempts": 1,
     "stored": 15,
     "merged": 0,
-    "buckets": 1752,
+    "buckets": 9768,
     "overBudget": false,
-    "encodeMs": 160,
+    "encodeMs": 179,
     "images": 11,
     "reused": 4,
     "patches": 0,
     "synthesized": 0,
-    "capture_s": 11.1
+    "capture_s": 23.7
   },
   "limits": {
     "colors": 255,
@@ -43,12 +43,12 @@
   },
   "transfer": {
     "screenshots": 15,
-    "png_bytes": 672125,
+    "png_bytes": 670136,
     "identical": 4,
     "patches": 0,
     "calls": 3,
-    "sent_bytes": 666340,
-    "gif_bytes": 97948
+    "sent_bytes": 666580,
+    "gif_bytes": 102462
   },
   "mapped": [],
   "summary": {
@@ -75,7 +75,8 @@
       "errors": [],
       "allowed": [],
       "external": [],
-      "generator": null
+      "generator": null,
+      "overlay": null
     },
     {
       "label": "📱 チャット画面",
@@ -90,7 +91,8 @@
       "errors": [],
       "allowed": [],
       "external": [],
-      "generator": null
+      "generator": null,
+      "overlay": null
     },
     {
       "label": "🩺 リポジトリ診断",
@@ -101,7 +103,8 @@
       "errors": [],
       "allowed": [],
       "external": [],
-      "generator": "web_ui 05e5961ff6b8e702d193354f8f3fbcd2dd907d0d"
+      "generator": "pysaiyanweboo 940527e8cb604d18890c257e33541c355b156e61",
+      "overlay": null
     }
   ],
   "plan": [
