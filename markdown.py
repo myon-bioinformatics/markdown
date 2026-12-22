@@ -1975,43 +1975,49 @@ class ToonValueRenderer:
         return self.render(value)
 
 
+_TOON_HEADER_QUOTED = r'"(?:[^"\\]|\\.)*"'
+
+
 def _toon_fence_has_key(body: str) -> bool:
     """True when the first TOON content line names a top-level key.
 
     Comment and blank lines are skipped. A quoted formula such as
     ``"H"_2"O"`` is not a key, because the text after the closing quote is
     not a key suffix. Tabular headers such as ``hints[1]{target,title}:``
-    are keys, including nested field groups.
+    are keys, including nested field groups and quoted field names.
     """
     for line in body.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
         if stripped.startswith('"'):
-            end = stripped.find('"', 1)
-            if end < 0:
+            token = re.match(_TOON_HEADER_QUOTED, stripped)
+            if token is None:
                 return False
-            rest = stripped[end + 1:].lstrip()
+            rest = stripped[token.end():].lstrip()
         else:
             index = 0
             while index < len(stripped) and stripped[index] not in ":[\t {":
                 index += 1
             rest = stripped[index:].lstrip()
         if rest.startswith("["):
-            close = rest.find("]")
-            if close < 2 or not rest[1:close].isdigit():
+            bracket = re.match(r"\[(?:0|[1-9][0-9]*):?[\t|]?\]", rest)
+            if bracket is None:
                 return False
-            rest = rest[close + 1:].lstrip()
+            rest = rest[bracket.end():].lstrip()
         if rest.startswith("{"):
             depth = 0
             close = -1
-            for offset, char in enumerate(rest):
+            for token in re.finditer(_TOON_HEADER_QUOTED + r'|[{}"]', rest):
+                char = token.group(0)
+                if char == '"':
+                    return False
                 if char == "{":
                     depth += 1
                 elif char == "}":
                     depth -= 1
                     if depth == 0:
-                        close = offset
+                        close = token.start()
                         break
             if close < 1:
                 return False

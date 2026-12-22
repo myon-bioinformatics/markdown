@@ -362,6 +362,32 @@ class ToonFenceRendererTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bare(quoted)
 
+    def test_keyed_dispatch_handles_escaped_names_and_tabular_delimiters(self):
+        from types import SimpleNamespace
+        from unittest.mock import ANY, Mock
+
+        render = Mock(return_value="<figure>table</figure>")
+        plain = Mock()
+        expected = [
+            (r'"ta\"ble": 1', 'ta"ble', 1),
+            ('table[1]{"{"}:\n  1', "table", [{"{": 1}]),
+            ('table[1]{nested{"}",x}}:\n  1,2', "table", [{"nested": {"}": 1, "x": 2}}]),
+            ("table[1|]{x|y}:\n  1|2", "table", [{"x": 1, "y": 2}]),
+            ("table[1\t]{x\ty}:\n  1\t2", "table", [{"x": 1, "y": 2}]),
+            ("table[1:]{x,y}:\n  row: 1,2", "table", {"row": {"x": 1, "y": 2}}),
+        ]
+        for source, key, value in expected:
+            with self.subTest(source=source):
+                decoder = Mock(return_value={key: value})
+                callback = md.toon_fence_renderer(
+                    SimpleNamespace(loads=decoder), value_renderers={key: render},
+                    plain_renderer=plain,
+                )
+                self.assertEqual(callback(source), "<figure>table</figure>")
+                decoder.assert_called_once_with(source, strict=True, object_hook=ANY)
+                render.assert_called_with(value)
+        plain.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
