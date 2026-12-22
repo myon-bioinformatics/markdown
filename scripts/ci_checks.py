@@ -1,4 +1,4 @@
-"""Declarative CI entry points for markdown vendor, shared fixture, frontend, and follow-main checks."""
+"""Declarative CI entry points for shared fixture, frontend, and follow-main checks."""
 
 from __future__ import annotations
 
