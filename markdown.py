@@ -896,8 +896,10 @@ def extract_code_blocks(content: str, *, line_numbers: bool = False) -> list[dic
     """Extract fenced code blocks (``` or ~~~), optionally with one-based line numbers.
 
     With ``line_numbers``, each block also has ``line`` (its opening fence) and
-    ``end_line`` (its closing fence, or the last line when it is never closed),
-    so a caller can replace a block in place without a fence scanner of its own.
+    ``end_line`` (its closing fence, or the last line when it is never closed)
+    and ``closed`` (whether a matching closing fence was found). A caller can
+    require ``closed`` before replacing a block or acting on a directive,
+    without a fence scanner of its own.
     """
     blocks: list[dict[str, Any]] = []
     lines = content.splitlines()
@@ -926,6 +928,7 @@ def extract_code_blocks(content: str, *, line_numbers: bool = False) -> list[dic
         if line_numbers:
             block["line"] = opened
             block["end_line"] = min(i + 1, len(lines))
+            block["closed"] = i < len(lines)
         blocks.append(block)
         if i < len(lines):
             i += 1
