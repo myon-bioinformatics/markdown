@@ -6724,6 +6724,22 @@ _SPAN_STYLESHEET = """\
 .md-tone-success { --md-tone: #1a7f37; }
 .md-tone-warning { --md-tone: #9a6700; }
 .md-tone-danger { --md-tone: #cf222e; }
+@supports (color: light-dark(#000, #fff)) {
+  .md-tone, .md-badge { --md-tone: light-dark(#57606a, #9ea7b0); background-color: light-dark(transparent, #0d1117); }
+  .md-tone-neutral { --md-tone: light-dark(#57606a, #9ea7b0); }
+  .md-tone-accent { --md-tone: light-dark(#8250df, #bf9bff); }
+  .md-tone-info { --md-tone: light-dark(#0969da, #6cb6ff); }
+  .md-tone-success { --md-tone: light-dark(#1a7f37, #4cc260); }
+  .md-tone-warning { --md-tone: light-dark(#9a6700, #e3b341); }
+  .md-tone-danger { --md-tone: light-dark(#cf222e, #ff8a80); }
+}
+:where([data-md-scheme="dark"]) :is(.md-tone, .md-badge), :is(.md-tone, .md-badge):where([data-md-scheme="dark"]) { --md-tone: #9ea7b0; background-color: #0d1117; }
+:where([data-md-scheme="dark"]) .md-tone-neutral, .md-tone-neutral:where([data-md-scheme="dark"]) { --md-tone: #9ea7b0; }
+:where([data-md-scheme="dark"]) .md-tone-accent, .md-tone-accent:where([data-md-scheme="dark"]) { --md-tone: #bf9bff; }
+:where([data-md-scheme="dark"]) .md-tone-info, .md-tone-info:where([data-md-scheme="dark"]) { --md-tone: #6cb6ff; }
+:where([data-md-scheme="dark"]) .md-tone-success, .md-tone-success:where([data-md-scheme="dark"]) { --md-tone: #4cc260; }
+:where([data-md-scheme="dark"]) .md-tone-warning, .md-tone-warning:where([data-md-scheme="dark"]) { --md-tone: #e3b341; }
+:where([data-md-scheme="dark"]) .md-tone-danger, .md-tone-danger:where([data-md-scheme="dark"]) { --md-tone: #ff8a80; }
 """
 
 
@@ -6733,7 +6749,22 @@ def span_stylesheet() -> str:
     One color per tone (six tones); badges are pills that wrap long
     labels instead of overflowing. Static (no animation or transition), no
     external URLs, and not part of ``default_stylesheet()``, so existing pages
-    keep their CSS. Embed it only when the HTML has those classes::
+    keep their CSS. Embed it only when the HTML has those classes.
+
+    The tone colors declared first are for light backgrounds. Where the used
+    ``color-scheme`` is dark, each tone switches to a lighter color for dark
+    backgrounds (``light-dark()``), and the span paints a dark background
+    (``#0d1117``) of its own, so it also reads on a light surface inside a
+    dark page, such as the ``#f6f8fa`` background of ``alert_stylesheet()``.
+    ``light-dark()`` follows the used ``color-scheme``, not the background a
+    page paints and not ``prefers-color-scheme``: a dark page that declares no
+    ``color-scheme`` keeps the light colors. Such a page can set
+    ``data-md-scheme="dark"`` on the span or on an ancestor (``html`` or
+    ``body``) to get the dark colors without declaring ``color-scheme``.
+    Where the used ``color-scheme`` is light or not declared and no
+    ``data-md-scheme="dark"`` applies, the colors are the ones for light
+    backgrounds, and the span paints no background. A browser without
+    ``light-dark()`` keeps the light colors::
 
         <style>{span_stylesheet()}</style>
     """
