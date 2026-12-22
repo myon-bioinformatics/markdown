@@ -49,8 +49,9 @@ uv run pytest
 Only the independent `vendor-locked` job recreates the remote snapshot; the shared
 `recreate` operation checks the checkout before and after materialization.
 The primary `test` matrix and the independent `vendor-locked` job on Python 3.15
-each verify the lock, load vendored `gh_identity.py` under `python -S`, and run
-the suite. Pages/Docker continue shipping checked-in bytes; nothing is written
+each verify the lock and load vendored `gh_identity.py` under `python -S`; only
+`test` runs the suite, because its checked lock already holds the same bytes that
+`vendor-locked` recreates. Pages/Docker continue shipping checked-in bytes; nothing is written
 back to main.
 
 ## Retired Ironmate sources

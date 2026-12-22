@@ -203,8 +203,9 @@ class CiPythonSetupTests(unittest.TestCase):
     def test_locked_baseline_and_runtime_floor_are_preserved(self):
         locked = fleet.workflow_job(ROOT, "vendor-locked")
         self.assertRegex(locked, r"python-version:\s*\n\s*- '3\.15'")
-        self.assertIn("name: locked-junit-py${{ matrix.python-version }}", locked)
-        self.assertIn("uv run --locked --group dev pytest", locked)
+        # the suite runs once, in `test`, against the same checked lock; the baseline only recreates and loads
+        self.assertNotIn("pytest", locked)
+        self.assertIn("vendor_sync.py recreate --manifest vendor.lock.json", locked)
         self.assertIn("independent `vendor-locked` job on Python 3.15", (ROOT / "docs/vendor-automation.md").read_text(encoding="utf-8"))
 
 

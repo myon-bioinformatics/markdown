@@ -458,8 +458,9 @@ def test_locked_baseline_runs_automatically_without_candidate_snapshot():
     assert len(recreations) == 1
     recreate = recreations[0]
     load = next(i for i, s in enumerate(steps) if s.get("name") == "Verify enrolled GHI is stdlib-loadable")
-    tests = [i for i, s in enumerate(steps) if "pytest " in s.get("run", "")]
-    assert tests and recreate < load < min(tests)
+    assert recreate < load
+    # The suite runs once, in `test`; the baseline recreates the remote snapshot and loads GHI only.
+    assert not any("pytest" in s.get("run", "") for s in steps)
     assert steps[load]["run"] == GHI_LOAD_COMMAND
     assert steps[recreate]["shell"] == "bash"
     assert steps[recreate]["run"].splitlines() == [
@@ -473,8 +474,6 @@ def test_locked_baseline_runs_automatically_without_candidate_snapshot():
             assert step["with"]["persist-credentials"] == "false"
         if step.get("uses", "").startswith("actions/upload-artifact@"):
             assert step["with"]["name"].startswith("locked-")
-            if step["with"]["name"].startswith(("locked-junit-", "locked-controlled-")):
-                assert step["if"] == "always()"
             assert step["with"]["if-no-files-found"] == "error"
 
 
