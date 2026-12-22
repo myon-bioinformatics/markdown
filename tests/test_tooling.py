@@ -477,6 +477,50 @@ def test_locked_baseline_runs_automatically_without_candidate_snapshot():
             assert step["with"]["if-no-files-found"] == "error"
 
 
+def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job():
+    # 🐺 Err-o-RoadRunner watches the one suite run; 🎭 NagoyAction gates the declared propositions on its observation.
+    steps = _workflow()["jobs"]["test"]["steps"]
+    deps = ".test-deps/sentinel"
+    facts = "build/sentinel/sentinel-facts.json"
+    run = next(i for i, s in enumerate(steps) if s.get("name") == "Run pytest")
+    suite = "uv run --locked --group dev pytest -q --junitxml=build/junit/pytest-${{ matrix.python-version }}.xml"
+    assert steps[run]["run"] == (
+        f"python -S {deps}/erroroadrunner/erroroadrunner.py run --timeout 300 --summary"
+        " --junit build/junit/pytest-${{ matrix.python-version }}.xml"
+        f" --report-json build/sentinel/sentinel.json --facts-json {facts}"
+        ' --require "finishes=timed_out == false" --require "not_hung=hung == false"'
+        f' --expect "keeps_talking=longest_silence_seconds < 120" -- {suite}'
+    )  # default --exit-mode child: the step's exit code is pytest's
+    assert steps[run]["env"] == {
+        "PYTHONPATH": "build/shared",
+        "ASCII_ARTIST_TEST_FILE": "build/shared/ascii_artist.py",
+        "FAILURE_EVIDENCE_DIR": "build/controlled-failure",
+    }
+    observed = "${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}"
+    gate = steps[run + 1]
+    assert gate["if"] == observed and "continue-on-error" not in gate
+    assert gate["run"] == (
+        f"python -S {deps}/nagoyaction/nagoyaction.py role-report {facts} --observation run={facts}"
+        ' --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python-version }}"'
+        f" --onto-source {deps}/onto/onto.py --pyth-source {deps}/pythdragoras/pythlib/conditions.py"
+        f" --saka-source {deps}/sakanalytics/sakalib/metrics.py --report build/sentinel/role-report.json"
+    )
+    keep = steps[run + 2]
+    assert keep["uses"].startswith("actions/upload-artifact@") and keep["if"] == observed
+    # Not junit-*: the collector's expected reports stay exact.
+    assert keep["with"] == {"name": "sentinel-py${{ matrix.python-version }}", "path": "build/sentinel/",
+                            "if-no-files-found": "error", "retention-days": "14"}
+    junit = next(s for s in steps if s.get("name") == "Preserve raw JUnit")
+    assert junit["if"] == "always()" and junit["with"]["path"] == "build/junit/pytest-${{ matrix.python-version }}.xml"
+    providers = {s["with"]["repository"]: s["with"] for s in steps[:run]
+                 if s.get("with", {}).get("path", "").startswith(deps + "/")}
+    assert sorted(providers) == [f"myon-bioinformatics/{name}" for name in (
+        "Err-o-RoadRunner", "NagoyAction", "ONTO", "PythDRagoras", "SakAnalytics")]
+    for inputs in providers.values():  # 🔁 own sources follow main; only the files the two commands load
+        assert inputs["ref"] == "main" and inputs["sparse-checkout-cone-mode"] == "false" and inputs["sparse-checkout"].strip()
+    assert ".test-deps/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+
 # ═══ · readme doctest ════════════════════════════════════════════════════════════════════════════════════
 
 def test_run_markdown_doctest_uses_only_python_fences_and_keeps_line_numbers():

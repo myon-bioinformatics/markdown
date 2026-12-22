@@ -11,6 +11,7 @@ venv/
 # Local output from scripts/converter_contract_audit.py
 /converter_contract_audit.json
 .vendor-sync-tools/
+.test-deps/
 build/shared/
 node_modules/
 
