@@ -2604,6 +2604,18 @@ def test_extract_code_blocks_uses_the_shared_adaptive_fence_contract() -> None:
     ]
 
 
+def test_extract_code_blocks_line_numbers_let_a_caller_replace_a_block_in_place() -> None:
+    source = "intro\n\n````markdown\n```toon\nshown: 1\n```\n````\n\n~~~toon  \nused: 2\n~~~\ntail\n\n```\nopen"
+    blocks = md.extract_code_blocks(source, line_numbers=True)
+    assert [(b["language"], b["line"], b["end_line"]) for b in blocks] == [("markdown", 3, 7), ("toon", 9, 11), ("", 14, 15)]
+    lines = source.splitlines()
+    for block in blocks[:2]:                                   # the fence lines bound exactly the body the block reports
+        assert "\n".join(lines[block["line"]:block["end_line"] - 1]) == block["code"]
+    used = blocks[1]                                           # cutting by those lines removes the block and nothing else
+    assert "\n".join(lines[:used["line"] - 1] + lines[used["end_line"]:]) == source.replace("~~~toon  \nused: 2\n~~~\n", "")
+    assert all("line" not in b for b in md.extract_code_blocks(source))
+
+
 # ═══ · scanned line storage ══════════════════════════════════════════════════════════════════════════════
 
 
