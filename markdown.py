@@ -1981,7 +1981,7 @@ def _toon_fence_has_key(body: str) -> bool:
     Comment and blank lines are skipped. A quoted formula such as
     ``"H"_2"O"`` is not a key, because the text after the closing quote is
     not a key suffix. Tabular headers such as ``hints[1]{target,title}:``
-    are keys.
+    are keys, including nested field groups.
     """
     for line in body.splitlines():
         stripped = line.strip()
@@ -2003,7 +2003,16 @@ def _toon_fence_has_key(body: str) -> bool:
                 return False
             rest = rest[close + 1:].lstrip()
         if rest.startswith("{"):
-            close = rest.find("}")
+            depth = 0
+            close = -1
+            for offset, char in enumerate(rest):
+                if char == "{":
+                    depth += 1
+                elif char == "}":
+                    depth -= 1
+                    if depth == 0:
+                        close = offset
+                        break
             if close < 1:
                 return False
             rest = rest[close + 1:].lstrip()

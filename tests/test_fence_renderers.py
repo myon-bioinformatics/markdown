@@ -350,6 +350,9 @@ class ToonFenceRendererTests(unittest.TestCase):
         decoder.return_value = {"hints": [{"target": "#maps"}]}
         with self.assertRaisesRegex(ValueError, "not selected"):
             callback('hints[1]{target,title,text}:\n  "#maps",緯度,案内')
+        decoder.return_value = {"diagram": []}
+        with self.assertRaisesRegex(ValueError, "not selected"):
+            callback("diagram[1]{x{v}}:\n  1")
         self.assertEqual(plain.call_count, 2)
         with self.assertRaises(ValueError):
             md.toon_fence_renderer(SimpleNamespace(loads=decoder), plain_renderer="line")
