@@ -1451,7 +1451,7 @@ def test_table_of_contents_non_integer_bounds(value, argument):
 
 def test_table_of_contents_labels_are_plain_escaped_text():
     assert md.table_of_contents("# `a[b]` & `*x*`") == (
-        "- [a\\[b\\] &amp; \\*x\\*](#ab--x)\n"
+        "- [a\\[b\\] & \\*x\\*](#ab--x)\n"
     )
 
 
@@ -1459,7 +1459,7 @@ def test_table_of_contents_labels_are_plain_escaped_text():
     ("# Heading <!-- hidden -->", "- [Heading](#heading)\n"),
     ("# A <!-- hidden --> B", "- [A  B](#a--b)\n"),
     ("# A <!-- hidden\n# Hidden\n-->\n# B", "- [A](#a)\n- [Hidden](#hidden)\n- [B](#b)\n"),
-    ("# `<!-- sample -->`", "- [&lt;!-- sample --&gt;](#---sample---)\n"),
+    ("# `<!-- sample -->`", "- [<!-- sample -->](#---sample---)\n"),
 ])
 def test_table_of_contents_inline_comments(source, expected):
     assert md.table_of_contents(source) == expected

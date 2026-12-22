@@ -307,8 +307,13 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _HR_RE = re.compile(r"^(?:\s*[-*_]){3,}\s*$")
 _FENCE_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 _INLINE_LINK_RE = re.compile(
-    r"(?<!!)\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
+    # A ``\]`` in the label does not close it, so a table-of-contents label can escape ``]`` as ``\]``.
+    r"(?<!!)\[((?:\\\]|[^\]])*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
 )
+# A label that could only be read with ``\\]`` is read with the backslash escapes that table_of_contents writes:
+# ``\\\\`` is one backslash, and ``\\`` + backtick, ``\\*``, ``\\_``, ``\\[`` and ``\\]`` are the escaped character.
+# A label without ``]`` cannot hold ``\\]``, so links that rendered before this keep their label as written.
+_LINK_LABEL_ESCAPABLE = frozenset("\\`*_[]")
 _INLINE_IMAGE_RE = re.compile(
     r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
 )
@@ -1212,6 +1217,39 @@ def _heading_anchors(content: str, *, raw_html: bool = False,
     return [(position, level, title, slugs[position]) for position, level, title in rendered]
 
 
+class _TocHeadingText(HTMLParser):
+    """Collect the text of the first heading of rendered HTML; an image contributes its alt text."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.depth = 0
+        self.done = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if re.fullmatch(r"h[1-6]", tag):
+            self.depth += 1
+        elif tag == "img" and self.depth:
+            self.parts.append(dict(attrs).get("alt") or "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.depth and re.fullmatch(r"h[1-6]", tag):
+            self.depth -= 1
+            self.done = True
+
+    def handle_data(self, data: str) -> None:
+        if self.depth and not self.done:
+            self.parts.append(data)
+
+
+def _toc_heading_text(title: str) -> str:
+    """The text ``markdown_to_html`` shows for the heading ``title``, under the notation flags set by the caller."""
+    parser = _TocHeadingText()
+    parser.feed(markdown_to_html("# " + title + "\n"))
+    parser.close()
+    return "".join(parser.parts)
+
+
 def table_of_contents(
     content: str,
     *,
@@ -1219,8 +1257,17 @@ def table_of_contents(
     max_level: int = 6,
     raw_html: bool = False,
     reserved_ids: Iterable[str] = (),
+    definition_lists: bool = False,
+    table_alignment: bool = False,
+    bracketed_spans: bool = False,
+    inline_marks: bool = False,
+    abbreviations: bool = False,
+    image_figures: bool = False,
+    ruby: bool = False,
+    captions: bool = False,
+    caption_labels: Mapping[str, str] | None = None,
 ) -> str:
-    """Generate a Markdown bullet list from the ATX headings that ``markdown_to_html`` renders.
+    r"""Generate a Markdown bullet list from the ATX headings that ``markdown_to_html`` renders.
 
     The headings are the ones ``markdown_to_html`` renders as ``<h1>``–``<h6>``: fenced code,
     ``:::details`` containers, plain blockquotes, ATX headings indented by spaces, and a bare
@@ -1243,6 +1290,25 @@ def table_of_contents(
     reserved before allocating heading ids in document order. This is not a
     complete GitHub Markdown renderer.
 
+    Each label is the text that the rendered heading shows, with emphasis, code, links and images
+    reduced to their text, so the label reads as the heading does. A label that holds ``]`` writes
+    ``]`` as ``\]`` and escapes ``\\``, backticks, ``*``, ``_`` and ``[`` the same way;
+    ``markdown_to_html`` reads these escapes when a link label holds ``]``, so ``# [x]``, ``# \[x\]``,
+    ``# a \] b`` and ``# [x`` each render as a link whose text is the heading text. A label without
+    ``]`` is written as the heading text, because a link label without ``]`` is shown as written
+    (``*``, ``_`` and backticks stay literal inside it). Inline HTML comments in a heading are
+    dropped from the label, as before.
+
+    Notation options, keyword-only and off by default, mirror ``markdown_to_html``: with
+    ``bracketed_spans``, ``inline_marks`` or ``ruby`` true, the heading is rendered with the same
+    option, so labels read ``H^2^O``, ``==m==``, ``++k++``, ``[x]{.info}`` and ``{漢字|かんじ}`` as
+    ``H2O``, ``m``, ``k``, ``x`` and ``漢字かんじ``. Each option works on its own. ``abbreviations``
+    does not change the visible text of a heading, so the label stays equal to the heading text.
+    ``definition_lists``, ``table_alignment``, ``image_figures``, ``captions`` and ``caption_labels``
+    are accepted so that the options of ``markdown_to_html`` can be passed through, but they do not
+    change heading text or labels; ``caption_labels`` without ``captions=True`` raises
+    ``ValueError`` as in ``markdown_to_html``.
+
     :param content: Markdown source string.
     :param min_level: Minimum heading level (1..6) to include.
     :param max_level: Maximum heading level (1..6) to include.
@@ -1253,7 +1319,25 @@ def table_of_contents(
         raise ValueError("max_level must be an integer between 1 and 6")
     if min_level > max_level:
         raise ValueError("min_level cannot be greater than max_level")
+    if caption_labels is not None and not captions:
+        raise ValueError("caption_labels requires captions=True")
+    # The same flags markdown_to_html sets for these options; abbreviations do not change the visible text.
+    tokens = [(var, var.set(True)) for var, on in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks),
+                                                  (_RUBY, ruby)) if on]
+    try:
+        return _table_of_contents_entries(content, min_level, max_level, raw_html, reserved_ids)
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
 
+
+def _table_of_contents_entries(
+    content: str,
+    min_level: int,
+    max_level: int,
+    raw_html: bool,
+    reserved_ids: Iterable[str],
+) -> str:
     items: list[str] = []
     level_stack: list[int] = []
 
@@ -1267,8 +1351,15 @@ def table_of_contents(
             level_stack.append(lvl)
 
         indent = "  " * (len(level_stack) - 1)
-        link_label = html_module.escape(_lite_plain(_lite_inline(title)), quote=False)
-        link_label = re.sub(r"([\\`*_\[\]])", r"\\\1", link_label)
+        # The label is the text the rendered heading shows (notation flags included).
+        plain = _toc_heading_text(title)
+        if "]" in plain:
+            # ``]`` must be written as ``\]``; a label that holds ``]`` is read with its backslash escapes, so
+            # backslashes and the characters that could start emphasis or code are escaped as well.
+            link_label = re.sub(r"([\\`*_\[\]])", r"\\\1", plain)
+        else:
+            # Without ``]`` a link label is shown as written, and ``*``, ``_`` and backticks stay literal inside it.
+            link_label = plain
         items.append(f"{indent}- [{link_label}](#{slug})")
 
     return "\n".join(items) + ("\n" if items else "")
@@ -1580,6 +1671,20 @@ def markdown_link_to_html(markdown: str) -> str:
     if not match:
         return ""
     text, url, title = match.group(1), match.group(2), match.group(3) or ""
+    if "]" in text:
+        chars: list[str] = []
+        index = 0
+        # Every step advances ``index``, so ``len(text)`` steps are always enough.
+        for _step in range(len(text)):
+            if index >= len(text):
+                break
+            if text[index] == "\\" and index + 1 < len(text) and text[index + 1] in _LINK_LABEL_ESCAPABLE:
+                chars.append(text[index + 1])
+                index += 2
+                continue
+            chars.append(text[index])
+            index += 1
+        text = "".join(chars)
     safe_url = _sanitize_url_scheme(url)
     if not safe_url:
         return html_module.escape(text)
