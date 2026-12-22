@@ -317,6 +317,48 @@ class ToonFenceRendererTests(unittest.TestCase):
             callback("overflow")
         consumer.assert_not_called()
 
+    def test_keyless_fence_reaches_the_plain_renderer_without_toon_decoding(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        decoder = Mock(return_value={"math": {"frac": ["x", 2]}})
+        math = Mock(return_value="<figure>tree</figure>")
+        plain = Mock(return_value="<figure>line</figure>")
+        callback = md.toon_fence_renderer(
+            SimpleNamespace(loads=decoder), value_renderers={"math": math},
+            plain_renderer=plain,
+        )
+        quoted = '"H"_2"O"'
+        self.assertEqual(callback(quoted), "<figure>line</figure>")
+        plain.assert_called_once_with(quoted)
+        decoder.assert_not_called()
+        math.assert_not_called()
+        self.assertEqual(callback("# note\nv_T = sqrt(v_0^2)"), "<figure>line</figure>")
+        plain.assert_called_with("# note\nv_T = sqrt(v_0^2)")
+        decoder.assert_not_called()
+        source = "math:\n  frac[2]: x,2"
+        self.assertEqual(callback(source), "<figure>tree</figure>")
+        decoder.assert_called_once()
+        math.assert_called_once_with({"frac": ["x", 2]})
+        self.assertEqual(plain.call_count, 2)
+        decoder.return_value = {"series": []}
+        with self.assertRaisesRegex(ValueError, "not selected"):
+            callback("series:")
+        # A quoted key is still a key, so the plain renderer does not take it.
+        decoder.return_value = {"math": {"frac": ["x", 2]}}
+        self.assertEqual(callback('"math":\n  frac[2]: x,2'), "<figure>tree</figure>")
+        decoder.return_value = {"hints": [{"target": "#maps"}]}
+        with self.assertRaisesRegex(ValueError, "not selected"):
+            callback('hints[1]{target,title,text}:\n  "#maps",緯度,案内')
+        self.assertEqual(plain.call_count, 2)
+        with self.assertRaises(ValueError):
+            md.toon_fence_renderer(SimpleNamespace(loads=decoder), plain_renderer="line")
+        bare = md.toon_fence_renderer(SimpleNamespace(loads=decoder),
+                                      value_renderers={"math": math})
+        decoder.side_effect = ValueError("Unexpected characters after closing quote")
+        with self.assertRaises(ValueError):
+            bare(quoted)
+
 
 if __name__ == "__main__":
     unittest.main()

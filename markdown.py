@@ -1975,18 +1975,58 @@ class ToonValueRenderer:
         return self.render(value)
 
 
+def _toon_fence_has_key(body: str) -> bool:
+    """True when the first TOON content line names a top-level key.
+
+    Comment and blank lines are skipped. A quoted formula such as
+    ``"H"_2"O"`` is not a key, because the text after the closing quote is
+    not a key suffix. Tabular headers such as ``hints[1]{target,title}:``
+    are keys.
+    """
+    for line in body.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith('"'):
+            end = stripped.find('"', 1)
+            if end < 0:
+                return False
+            rest = stripped[end + 1:].lstrip()
+        else:
+            index = 0
+            while index < len(stripped) and stripped[index] not in ":[\t {":
+                index += 1
+            rest = stripped[index:].lstrip()
+        if rest.startswith("["):
+            close = rest.find("]")
+            if close < 2 or not rest[1:close].isdigit():
+                return False
+            rest = rest[close + 1:].lstrip()
+        if rest.startswith("{"):
+            close = rest.find("}")
+            if close < 1:
+                return False
+            rest = rest[close + 1:].lstrip()
+        return rest.startswith(":")
+    return False
+
+
 def toon_fence_renderer(
     toon: Any, *,
     text_renderers: Mapping[str, Callable[[str], str]] | None = None,
     value_renderers: Mapping[str, Callable[[Any], str]] | None = None,
+    plain_renderer: Callable[[str], str] | None = None,
 ) -> Callable[[str], str]:
     """Compose a bounded TOON fence callback using a caller-supplied codec.
 
     The document has one key naming a caller-selected renderer, with its
     input directly below it (for example ``math: {frac: [x, 2]}``). Text
     renderers receive bounded JSON for existing fence contracts; value
-    renderers receive the decoded input. The document cannot select imports
-    or register handlers. Producer-specific schemas stay with their owners.
+    renderers receive the decoded input. A fence with no top-level key is
+    passed unchanged to ``plain_renderer`` when the host supplies one, so a
+    quoted formula line is not decoded as TOON. The document cannot select
+    imports or register handlers. Producer-specific schemas stay with their
+    owners.
     """
     loads = getattr(toon, "loads", None)
     if not callable(loads):
@@ -1999,6 +2039,8 @@ def toon_fence_renderer(
         for name, callback in callbacks.items()
     ):
         raise ValueError("expected distinct named TOON renderers")
+    if plain_renderer is not None and not callable(plain_renderer):
+        raise ValueError("expected a callable plain TOON renderer")
 
     extended = {name: callback.max_bytes for name, callback in value_callbacks.items()
                 if isinstance(callback, ToonValueRenderer)}
@@ -2018,6 +2060,8 @@ def toon_fence_renderer(
                         if size <= limit and header.startswith((key + ":", key + "["))}
             if not admitted:
                 raise ValueError("TOON fence byte limit exceeded")
+        if plain_renderer is not None and not _toon_fence_has_key(body):
+            return plain_renderer(body)
         remaining = 8192
 
         def bounded_object(value):

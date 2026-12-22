@@ -208,6 +208,9 @@ body = md.markdown_to_html(source, fence_renderers={"toon": render})
 A document selects its display once, as its only top-level key. For example,
 `math:\n  frac[2]: x,2` needs no `renderer` or `value` fields. Unknown names,
 multiple top-level keys and the retired `renderer`/`value` envelope are rejected.
+When the host supplies `plain_renderer`, a fence with no top-level key is passed
+to that callback as written. Quoted formula text is not decoded as TOON.
+Keyed documents keep the existing dispatch.
 The host can register short figure names against the producer's existing APIs;
 Markdown does not infer a chart type from its data.
 
