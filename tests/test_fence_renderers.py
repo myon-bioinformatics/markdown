@@ -350,6 +350,9 @@ class ToonFenceRendererTests(unittest.TestCase):
         decoder.return_value = {"hints": [{"target": "#maps"}]}
         with self.assertRaisesRegex(ValueError, "not selected"):
             callback('hints[1]{target,title,text}:\n  "#maps",緯度,案内')
+        decoder.return_value = {"diagram": []}
+        with self.assertRaisesRegex(ValueError, "not selected"):
+            callback("diagram[1]{x{v}}:\n  1")
         self.assertEqual(plain.call_count, 2)
         with self.assertRaises(ValueError):
             md.toon_fence_renderer(SimpleNamespace(loads=decoder), plain_renderer="line")
@@ -358,6 +361,32 @@ class ToonFenceRendererTests(unittest.TestCase):
         decoder.side_effect = ValueError("Unexpected characters after closing quote")
         with self.assertRaises(ValueError):
             bare(quoted)
+
+    def test_keyed_dispatch_handles_escaped_names_and_tabular_delimiters(self):
+        from types import SimpleNamespace
+        from unittest.mock import ANY, Mock
+
+        render = Mock(return_value="<figure>table</figure>")
+        plain = Mock()
+        expected = [
+            (r'"ta\"ble": 1', 'ta"ble', 1),
+            ('table[1]{"{"}:\n  1', "table", [{"{": 1}]),
+            ('table[1]{nested{"}",x}}:\n  1,2', "table", [{"nested": {"}": 1, "x": 2}}]),
+            ("table[1|]{x|y}:\n  1|2", "table", [{"x": 1, "y": 2}]),
+            ("table[1\t]{x\ty}:\n  1\t2", "table", [{"x": 1, "y": 2}]),
+            ("table[1:]{x,y}:\n  row: 1,2", "table", {"row": {"x": 1, "y": 2}}),
+        ]
+        for source, key, value in expected:
+            with self.subTest(source=source):
+                decoder = Mock(return_value={key: value})
+                callback = md.toon_fence_renderer(
+                    SimpleNamespace(loads=decoder), value_renderers={key: render},
+                    plain_renderer=plain,
+                )
+                self.assertEqual(callback(source), "<figure>table</figure>")
+                decoder.assert_called_once_with(source, strict=True, object_hook=ANY)
+                render.assert_called_with(value)
+        plain.assert_not_called()
 
 
 if __name__ == "__main__":
