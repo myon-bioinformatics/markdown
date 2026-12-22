@@ -899,8 +899,15 @@ def extract_images(content: str) -> list[dict[str, Any]]:
     return images
 
 
-def extract_code_blocks(content: str) -> list[dict[str, Any]]:
-    """Extract fenced code blocks (``` or ~~~)."""
+def extract_code_blocks(content: str, *, line_numbers: bool = False) -> list[dict[str, Any]]:
+    """Extract fenced code blocks (``` or ~~~), optionally with one-based line numbers.
+
+    With ``line_numbers``, each block also has ``line`` (its opening fence) and
+    ``end_line`` (its closing fence, or the last line when it is never closed)
+    and ``closed`` (whether a matching closing fence was found). A caller can
+    require ``closed`` before replacing a block or acting on a directive,
+    without a fence scanner of its own.
+    """
     blocks: list[dict[str, Any]] = []
     lines = content.splitlines()
     scanned = _scan_lines(lines)
@@ -915,17 +922,21 @@ def extract_code_blocks(content: str) -> list[dict[str, Any]]:
         info = match.group(2).strip()
         lang = info.split()[0] if info else ""
         body: list[str] = []
+        opened = i + 1
         i += 1
         while i < len(lines) and not scanned[i].is_fence_close:
             body.append(lines[i])
             i += 1
-        blocks.append(
-            {
-                "language": lang,
-                "info": info,
-                "code": "\n".join(body),
-            }
-        )
+        block: dict[str, Any] = {
+            "language": lang,
+            "info": info,
+            "code": "\n".join(body),
+        }
+        if line_numbers:
+            block["line"] = opened
+            block["end_line"] = min(i + 1, len(lines))
+            block["closed"] = i < len(lines)
+        blocks.append(block)
         if i < len(lines):
             i += 1
     return blocks
