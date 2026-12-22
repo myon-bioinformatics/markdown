@@ -347,6 +347,9 @@ class ToonFenceRendererTests(unittest.TestCase):
         # A quoted key is still a key, so the plain renderer does not take it.
         decoder.return_value = {"math": {"frac": ["x", 2]}}
         self.assertEqual(callback('"math":\n  frac[2]: x,2'), "<figure>tree</figure>")
+        decoder.return_value = {"hints": [{"target": "#maps"}]}
+        with self.assertRaisesRegex(ValueError, "not selected"):
+            callback('hints[1]{target,title,text}:\n  "#maps",緯度,案内')
         self.assertEqual(plain.call_count, 2)
         with self.assertRaises(ValueError):
             md.toon_fence_renderer(SimpleNamespace(loads=decoder), plain_renderer="line")
