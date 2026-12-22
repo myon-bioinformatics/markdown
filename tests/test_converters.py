@@ -1125,6 +1125,7 @@ def test_exports() -> None:
         "markdown_to_email",
         "markdown_to_man",
         "markdown_to_terminal",
+        "markdown_to_plain_text",
     ):
         assert name in md.__all__
 
@@ -1365,6 +1366,23 @@ def test_markdown_to_terminal_plain_layout() -> None:
     assert any("観点" in line and "値" in line for line in table)
     # Box rows align by display width: every table line is equally wide.
     assert len({md._display_width(line) for line in table}) == 1
+
+
+def test_markdown_to_plain_text_drops_markers_and_keeps_code() -> None:
+    out = md.markdown_to_plain_text(TERMINAL_SOURCE)
+    assert "\x1b" not in out and out.endswith("\n")
+    lines = out.splitlines()
+    assert lines[0] == "Title"
+    assert "Some bold and italic and code and docs (https://example.com)." in lines
+    assert "done" in lines and "todo" in lines and "first" in lines and "second" in lines
+    assert "careful here" in lines and "print('hi')" in lines
+    assert md.markdown_to_plain_text("# T\n> q\n- i\n1. n\n```py\nc `x` **b** ~~s~~ [l](u)\n```") == "T\nq\ni\nn\nc `x` **b** ~~s~~ [l](u)\n"
+    assert md.markdown_to_plain_text("<https://x.test> [https://y](https://y) ![alt](p.png)\n- a\n  - b\n> > *deep*") == (
+        "https://x.test https://y alt\na\n  b\ndeep\n")
+    assert md.markdown_to_plain_text("[x](javascript:void) \\*kept\\*") == "x *kept*\n"
+    assert md.markdown_to_plain_text("") == "" and md.markdown_to_plain_text("\n\n") == ""
+    with pytest.raises(TypeError):
+        md.markdown_to_plain_text(None)
 
 
 def test_markdown_to_terminal_color_and_osc8() -> None:

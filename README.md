@@ -392,6 +392,9 @@ states its contract.
   becomes a `▸ summary` line with an indented body, and inline/display
   math plus `latex`/`mathml` fences get a plain-text approximation. Not
   yet: Mermaid figures (shown as source) and raw HTML.
+- Plain text: `markdown_to_plain_text` drops block markers, unwraps inline marks
+  and writes a link as `words (url)`, keeping fenced code as written (a clipboard's
+  "copy as plain", a notification, a search index).
 - Directory trees: `markdown_to_directory_tree` / `directory_tree_to_markdown`,
   `tree_text_to_markdown` / `markdown_to_tree_text`, `directory_to_markdown`,
   and `scaffold_from_markdown`. Listings accept any name the tree format can
