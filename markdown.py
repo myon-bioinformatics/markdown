@@ -1321,7 +1321,9 @@ def table_of_contents(
     ``# \[x\]``, ``# a \] b`` and ``# [x`` render as links whose text is the heading text. A label
     without ``]`` is written as the heading text. Inline HTML comments in a heading are dropped
     from the label, as before. Any of the notation options ``bracketed_spans``, ``inline_marks``,
-    ``abbreviations`` or ``ruby`` also selects these labels.
+    ``abbreviations`` or ``ruby`` also selects these labels, and so does any of ``definition_lists``,
+    ``table_alignment``, ``image_figures`` or ``captions``, so that calls that pass one of them keep
+    the labels they produced before.
 
     Notation options, keyword-only and off by default, mirror ``markdown_to_html``: with
     ``bracketed_spans``, ``inline_marks`` or ``ruby`` true, the heading is rendered with the same
@@ -1349,7 +1351,8 @@ def table_of_contents(
     tokens = [(var, var.set(True)) for var, on in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks),
                                                   (_RUBY, ruby)) if on]
     try:
-        rendered = rendered_labels or bracketed_spans or inline_marks or abbreviations or ruby
+        rendered = (rendered_labels or bracketed_spans or inline_marks or abbreviations or ruby
+                    or definition_lists or table_alignment or image_figures or captions)
         return _table_of_contents_entries(content, min_level, max_level, raw_html, reserved_ids, rendered)
     finally:
         for var, token in reversed(tokens):

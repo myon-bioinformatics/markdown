@@ -258,3 +258,40 @@ def test_rendered_label_escapes_asterisk_before_closing_bracket():
     toc = md.table_of_contents("# 2 * 3 ] 4", rendered_labels=True)
     assert toc == "- [2 " + B + "* 3 " + B + "] 4](#2--3--4)\n"
     assert shown(toc, link_label_escapes=True) == [("#2--3--4", "2 * 3 ] 4")]
+
+
+# Ren's review of #272: calls that pass definition_lists, table_alignment, image_figures or captions
+# keep the labels they produced on main after #269 (rendered heading text).
+MAIN_LABELS = {
+    '## "quoted" & <tag>': '- ["quoted" & <tag>](#quoted--tag)\n',
+    "# snake_case_name": "- [snake_case_name](#snake_case_name)\n",
+    "# `<!-- sample -->`": "- [<!-- sample -->](#---sample---)\n",
+    "# Title [x]": "- [Title " + B + "[x" + B + "]](#title-x)\n",
+}
+MAIN_OPTION_CALLS = [
+    {"definition_lists": True},
+    {"table_alignment": True},
+    {"image_figures": True},
+    {"captions": True},
+    {"captions": True, "caption_labels": {"table": "T", "figure": "F"}},
+    {"definition_lists": True, "table_alignment": True, "image_figures": True, "captions": True},
+    {"definition_lists": True, "bracketed_spans": True},
+    {"captions": True, "ruby": True},
+    {"image_figures": True, "abbreviations": True, "inline_marks": True},
+    {"bracketed_spans": True},
+    {"inline_marks": True},
+    {"abbreviations": True},
+    {"ruby": True},
+]
+
+
+@pytest.mark.parametrize("options", MAIN_OPTION_CALLS)
+@pytest.mark.parametrize("source", list(MAIN_LABELS))
+def test_option_calls_keep_main_toc_labels(source, options):
+    assert md.table_of_contents(source, **options) == MAIN_LABELS[source]
+
+
+def test_options_passed_as_false_keep_default_toc_labels():
+    off = {"definition_lists": False, "table_alignment": False, "image_figures": False, "captions": False}
+    assert md.table_of_contents('## "quoted" & <tag>', **off) == '- ["quoted" &amp; &lt;tag&gt;](#quoted--tag)\n'
+    assert md.table_of_contents("# snake_case_name", **off) == "- [snake" + B + "_case" + B + "_name](#snake_case_name)\n"
