@@ -2604,6 +2604,37 @@ def test_extract_code_blocks_uses_the_shared_adaptive_fence_contract() -> None:
     ]
 
 
+def test_extract_code_blocks_line_numbers_let_a_caller_replace_a_block_in_place() -> None:
+    source = "intro\n\n````markdown\n```toon\nshown: 1\n```\n````\n\n~~~toon  \nused: 2\n~~~\ntail\n\n```\nopen"
+    blocks = md.extract_code_blocks(source, line_numbers=True)
+    assert [(b["language"], b["line"], b["end_line"]) for b in blocks] == [("markdown", 3, 7), ("toon", 9, 11), ("", 14, 15)]
+    lines = source.splitlines()
+    for block in blocks[:2]:                                   # the fence lines bound exactly the body the block reports
+        assert "\n".join(lines[block["line"]:block["end_line"] - 1]) == block["code"]
+    used = blocks[1]                                           # cutting by those lines removes the block and nothing else
+    assert "\n".join(lines[:used["line"] - 1] + lines[used["end_line"]:]) == source.replace("~~~toon  \nused: 2\n~~~\n", "")
+    assert [b["closed"] for b in blocks] == [True, True, False]
+    assert all(not ({"line", "end_line", "closed"} & b.keys()) for b in md.extract_code_blocks(source))
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_extract_code_blocks_distinguishes_final_closer_from_unclosed_directive(fence) -> None:
+    prefix = "before\r\n````markdown\r\n```toon\r\napp: inert\r\n```\r\n````\r\n"
+    opener = fence + "toon\r\n"
+    body = "app: active\r\n"
+    for suffix, closed in ((fence, True), ("", False), (" " + fence[:2], False)):
+        source = prefix + opener + body + suffix
+        blocks = md.extract_code_blocks(source, line_numbers=True)
+        assert [(b["language"], b["closed"]) for b in blocks] == [
+            ("markdown", True), ("toon", closed)
+        ]
+        active = [b for b in blocks if b["language"] == "toon" and b["closed"]]
+        lines = source.splitlines(keepends=True)
+        for block in reversed(active):
+            lines[block["line"] - 1:block["end_line"]] = ["REPLACED"]
+        assert "".join(lines) == (prefix + "REPLACED" if closed else source)
+
+
 # ═══ · scanned line storage ══════════════════════════════════════════════════════════════════════════════
 
 
