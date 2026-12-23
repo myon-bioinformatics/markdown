@@ -497,27 +497,27 @@ def test_suite_runs_under_the_sentinel_and_its_propositions_gate_the_job():
         "FAILURE_EVIDENCE_DIR": "build/controlled-failure",
     }
     observed = "${{ !cancelled() && hashFiles('build/sentinel/sentinel-facts.json') != '' }}"
+    # 🤝 The parent's shared action fetches the five providers and runs the gate; its own contents are pinned by the parent's tests.
+    shared = "myon-bioinformatics/myon-bioinformatics/.github/actions/sentinel@main"
     gate = steps[run + 1]
+    assert gate["name"] == "Gate and preserve the suite observation"
     assert gate["if"] == observed and "continue-on-error" not in gate
-    assert gate["run"] == (
-        f"python -S {deps}/nagoyaction/nagoyaction.py role-report {facts} --observation run={facts}"
-        ' --scope "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python-version }}"'
-        f" --onto-source {deps}/onto/onto.py --pyth-source {deps}/pythdragoras/pythlib/conditions.py"
-        f" --saka-source {deps}/sakanalytics/sakalib/metrics.py --report build/sentinel/role-report.json"
-    )
-    keep = steps[run + 2]
-    assert keep["uses"].startswith("actions/upload-artifact@") and keep["if"] == observed
-    # Not junit-*: the collector's expected reports stay exact.
-    assert keep["with"] == {"name": "sentinel-py${{ matrix.python-version }}", "path": "build/sentinel/",
-                            "if-no-files-found": "error", "retention-days": "14"}
+    assert gate["uses"] == shared
+    # Not junit-*: the collector's expected reports stay exact. The observation directory is the default, build/sentinel.
+    assert gate["with"] == {
+        "stage": "gate",
+        "path": deps,
+        "scope": "${{ github.run_id }}/attempt-${{ github.run_attempt }}/py${{ matrix.python-version }}",
+        "artifact": "sentinel-py${{ matrix.python-version }}",
+    }
     junit = next(s for s in steps if s.get("name") == "Preserve raw JUnit")
     assert junit["if"] == "always()" and junit["with"]["path"] == "build/junit/pytest-${{ matrix.python-version }}.xml"
-    providers = {s["with"]["repository"]: s["with"] for s in steps[:run]
-                 if s.get("with", {}).get("path", "").startswith(deps + "/")}
-    assert sorted(providers) == [f"myon-bioinformatics/{name}" for name in (
-        "Err-o-RoadRunner", "NagoyAction", "ONTO", "PythDRagoras", "SakAnalytics")]
-    for inputs in providers.values():  # 🔁 own sources follow main; only the files the two commands load
-        assert inputs["ref"] == "main" and inputs["sparse-checkout-cone-mode"] == "false" and inputs["sparse-checkout"].strip()
+    callers = [i for i, s in enumerate(steps) if "actions/sentinel@" in s.get("uses", "")]
+    assert len(callers) == 2 and callers[0] < run and callers[1] == run + 1
+    fetch = steps[callers[0]]
+    assert fetch["name"] == "Fetch the sentinel and its gate providers"
+    assert fetch["uses"] == shared and fetch["with"] == {"stage": "fetch", "path": deps}
+    assert "if" not in fetch and "continue-on-error" not in fetch
     assert ".test-deps/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
 
 
