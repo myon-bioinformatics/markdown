@@ -1,6 +1,6 @@
 name: Pages
 
-# Publishes the usage guide: docs/guide.page.json (a pswb-page/1 spec, data only, with 🎞 GIF demo / 🧩 features
+# Publishes the usage guide: docs/guide.page.toon (a pswb-page/1 spec, data only, with 🎞 GIF demo / 🧩 features
 # tabs) and the repository diagnostics (scripts/markdown_repository_diagnostics.py). The parent's reusable workflow
 # renders the guide with PySaiyanWeBoo@main (the shared header). Pull requests build the site (an invalid spec fails there);
 # only main deploys.
@@ -12,7 +12,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "docs/guide.page.json"
+      - "docs/guide.page.toon"
       - "docs/brand/**"
       - "docs/evidence/browser.gif"
       - "scripts/markdown_repository_diagnostics.py"
@@ -23,7 +23,7 @@ on:
       - ".github/workflows/pages.yml"
   pull_request:
     paths:
-      - "docs/guide.page.json"
+      - "docs/guide.page.toon"
       - "docs/brand/**"
       - "docs/evidence/browser.gif"
       - "scripts/markdown_repository_diagnostics.py"
@@ -45,7 +45,7 @@ jobs:
     uses: myon-bioinformatics/myon-bioinformatics/.github/workflows/reusable-pages-static.yml@main
     with:
       artifact_path: _site
-      guide_page: docs/guide.page.json
+      guide_page: docs/guide.page.toon
       guide_assets: docs/evidence/browser.gif=demos/browser.gif
       guide_brand: markdown   # ♻️ icon and favicon from CaChereCyCle (markdown.icon / markdown.favicon)
       build: uv run --locked --only-group pages python scripts/markdown_repository_diagnostics.py _site   # 📦 this repository's own PSWB pin (pyproject.toml)
