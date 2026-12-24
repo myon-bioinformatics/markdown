@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import ast
-import json
+import importlib.util
 import re
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# 📜 The guide's original is TOON, read with Ironmate's parse_toon (vendor/ironmate, pinned in vendor.lock.json).
+_SPEC = importlib.util.spec_from_file_location("ironmate_json_structure", ROOT / "vendor/ironmate/ironlib/json_structure.py")
+json_structure = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(json_structure)
 
 
 def _output_texts(blocks):
@@ -18,7 +22,7 @@ def _output_texts(blocks):
 
 
 def _documented_cli_and_api():
-    page = json.loads((ROOT / "docs/guide.page.json").read_text(encoding="utf-8"))
+    page = json_structure.parse_toon((ROOT / "docs/guide.page.toon").read_text(encoding="utf-8"))
     guide = next(block for block in page["blocks"] if block.get("id") == "guide")
     cli = next(tab for tab in guide["tabs"] if tab["label"].endswith("機能一覧"))
     api = next(tab for tab in guide["tabs"] if tab["label"].endswith("Python API 全一覧"))
