@@ -1662,6 +1662,11 @@ def html_image_to_markdown(html: str) -> str:
     return make_image(attrs.get("alt", ""), attrs.get("src", ""), attrs.get("title") or None)
 
 
+def _html_attr(name: str, value: str) -> str:
+    """One quoted, escaped HTML attribute."""
+    return f'{name}="{html_module.escape(value, quote=True)}"'
+
+
 def markdown_image_to_html(
     markdown: str,
     *,
@@ -1679,15 +1684,15 @@ def markdown_image_to_html(
     if not safe_url:
         return html_module.escape(alt)
     attrs = [
-        f'src="{html_module.escape(safe_url, quote=True)}"',
-        f'alt="{html_module.escape(alt, quote=True)}"',
+        _html_attr("src", safe_url),
+        _html_attr("alt", alt),
     ]
     if title:
-        attrs.append(f'title="{html_module.escape(title, quote=True)}"')
+        attrs.append(_html_attr("title", title))
     if width:
-        attrs.append(f'width="{html_module.escape(width, quote=True)}"')
+        attrs.append(_html_attr("width", width))
     if height:
-        attrs.append(f'height="{html_module.escape(height, quote=True)}"')
+        attrs.append(_html_attr("height", height))
     return "<img " + " ".join(attrs) + " />"
 
 
@@ -1725,9 +1730,9 @@ def markdown_link_to_html(markdown: str) -> str:
     safe_url = _sanitize_url_scheme(url)
     if not safe_url:
         return html_module.escape(text)
-    attrs = [f'href="{html_module.escape(safe_url, quote=True)}"']
+    attrs = [_html_attr("href", safe_url)]
     if title:
-        attrs.append(f'title="{html_module.escape(title, quote=True)}"')
+        attrs.append(_html_attr("title", title))
     return f"<a {' '.join(attrs)}>{html_module.escape(text)}</a>"
 
 
