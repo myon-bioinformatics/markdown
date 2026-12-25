@@ -263,7 +263,7 @@ UNSUPPORTED = {
         "title-less lowercase five-kind markers parse as Obsidian, not a separate GitLab flavor)",
         "nested alert/callout containers (Obsidian > > [!type], Zenn ::::details, Qiita nested :::)",
         "nested emphasis edge cases (asymmetric delimiter runs, whitespace-adjacent "
-        "delimiters -- see fixtures/benchmark/commonmark_examples.yaml)",
+        "delimiters -- see fixtures/benchmark/commonmark_examples.toon)",
         "GFM tables without a delimiter row of 3+ hyphens (header-only pipe lines "
         "stay paragraphs; alignment colons are accepted but not emitted as HTML attributes "
         "unless markdown_to_html(table_alignment=True))",

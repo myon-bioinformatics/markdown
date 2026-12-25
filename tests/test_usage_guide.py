@@ -2,16 +2,13 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 import re
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # 📜 The guide's original is TOON, read with Ironmate's parse_toon (vendor/ironmate, pinned in vendor.lock.json).
-_SPEC = importlib.util.spec_from_file_location("ironmate_json_structure", ROOT / "vendor/ironmate/ironlib/json_structure.py")
-json_structure = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(json_structure)
+from scripts.markdown_support import json_structure  # noqa: E402
 
 
 def _output_texts(blocks):

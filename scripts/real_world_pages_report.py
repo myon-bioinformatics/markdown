@@ -1,6 +1,6 @@
 """Build a static GitHub Pages report for the real-world HTML benchmark.
 
-For every ``.html`` entry under ``fixtures/provenance.yaml``'s
+For every ``.html`` entry under ``fixtures/provenance.toon``'s
 ``benchmark_fixtures`` list (see ``tests/test_benchmarks.py``
 for the assertions this data backs), this writes a small offline report
 tree: the vendored original, its ``html_to_markdown()`` conversion, the
@@ -24,14 +24,13 @@ from __future__ import annotations
 import argparse, html as html_module, json, re, subprocess, sys
 from collections.abc import Mapping; from pathlib import Path; from typing import Any
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import markdown as md
 from scripts.markdown_repository_diagnostics import GH_IDENTITY, REPOSITORY
+from scripts.markdown_support import json_structure
 
 _TAG_COUNT_RES = {
     "h1": re.compile(r"<h1\b"),
@@ -42,7 +41,7 @@ _TAG_COUNT_RES = {
 
 
 def _load_html_fixtures() -> list[dict[str, Any]]:
-    provenance = yaml.safe_load((ROOT / "fixtures" / "provenance.yaml").read_text(encoding="utf-8"))
+    provenance = json_structure.parse_toon((ROOT / "fixtures" / "provenance.toon").read_bytes())
     return [entry for entry in provenance["benchmark_fixtures"] if entry["path"].endswith(".html")]
 
 
@@ -175,7 +174,7 @@ def _report_html(rows: list[dict[str, Any]], revision: Mapping[str, Any]) -> str
         '<a href="repository-diagnostics.json">JSON</a> · '
         '<a href="repository-diagnostics.jsonl">JSONL</a></p>'
         "<p>Every fixture here is a real, vendored page (see "
-        "<code>fixtures/provenance.yaml</code>) run through both conversions, "
+        "<code>fixtures/provenance.toon</code>) run through both conversions, "
         "offline -- no live fetch of the real site happens in this report. "
         "See <code>tests/test_benchmarks.py</code> for the exact "
         "construct-count assertions this data backs.</p>"
