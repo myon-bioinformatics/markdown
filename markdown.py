@@ -920,7 +920,6 @@ def extract_code_blocks(content: str, *, line_numbers: bool = False) -> list[dic
             continue
         match = _FENCE_RE.match(lines[i])
         assert match is not None  # guaranteed by _scan_lines
-        fence = match.group(1)
         info = match.group(2).strip()
         lang = info.split()[0] if info else ""
         body: list[str] = []

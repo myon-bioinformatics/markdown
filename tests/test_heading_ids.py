@@ -1,7 +1,6 @@
 """🔗 markdown_to_html(heading_ids=True): heading ids equal table_of_contents() link targets; without the option the output is origin/main's."""
 from __future__ import annotations
 
-import json
 import random
 import re
 from html.parser import HTMLParser
@@ -10,9 +9,10 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import golden
 
 ROOT = Path(__file__).resolve().parents[1]
-GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("heading_ids")
 CASES = sorted(GOLDEN)
 
 

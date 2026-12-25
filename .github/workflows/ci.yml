@@ -197,7 +197,7 @@ jobs:
       - name: Run all existing browser-free wiring tests together
         run: uv run --no-sync pytest -q tests/frontend/test_gradio.py tests/frontend/test_streamlit.py --junitxml=build/junit/frontend-all.xml
       - name: Require all seven tests with zero skips
-        run: python -S scripts/check_frontend_slice.py all build/junit/frontend-all.xml
+        run: python -S scripts/ci_checks.py frontend-slice all build/junit/frontend-all.xml
       - name: Preserve frontend JUnit
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

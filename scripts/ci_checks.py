@@ -8,6 +8,8 @@ import hashlib
 import os
 import shutil
 import sys
+import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +71,37 @@ def cmd_frontend_env() -> int:
     return 0
 
 
+# The existing browser-free frontend slice: exactly these JUnit identities, each passing once.
+FRONTEND_TESTS = {
+    "gradio": {
+        ("tests.frontend.test_gradio", "test_gradio_curl_matches_direct_call"),
+        ("tests.frontend.test_gradio", "test_gradio_curl_empty_input_matches_direct_call"),
+        ("tests.frontend.test_gradio", "test_gradio_api_matches_direct_call"),
+        ("tests.frontend.test_gradio", "test_gradio_api_empty_input_matches_direct_call"),
+    },
+    "streamlit": {
+        ("tests.frontend.test_streamlit", "test_streamlit_curl_health_and_index"),
+        ("tests.frontend.test_streamlit", "test_streamlit_default_fixture_metrics"),
+        ("tests.frontend.test_streamlit", "test_streamlit_editing_source_updates_metrics"),
+    },
+}
+
+
+def cmd_frontend_slice(frontend: str, path: Path) -> int:
+    """Fail closed unless the frontend slice's JUnit report is complete, with zero skips, failures and errors."""
+    root = ET.parse(path).getroot()
+    cases = root.findall(".//testcase")
+    identities = Counter((c.get("classname"), c.get("name")) for c in cases)
+    selected = set.union(*FRONTEND_TESTS.values()) if frontend == "all" else FRONTEND_TESTS[frontend]
+    expected = Counter({identity: 1 for identity in selected})
+    if identities != expected:
+        raise ValueError(f"Incomplete or unexpected {frontend} test identities: {identities}")
+    if any(root.find(f".//{tag}") is not None for tag in ("skipped", "failure", "error")):
+        raise ValueError("Frontend slice must have zero skips, failures, and errors")
+    print(f"{frontend}: {len(cases)} expected tests passed, zero skips")
+    return 0
+
+
 def cmd_follow_main_check(root: Path, junitxml: str = "") -> int:
     """Stage fixed JUnit providers and the JS mirror, then run locked pytest for the current checkout."""
     cmd_fetch_junit_providers(root)
@@ -100,6 +133,9 @@ def main(argv: list[str] | None = None) -> int:
     fa.add_argument("--commit", default=os.environ.get("ASCII_ARTIST_COMMIT", ""), help="Source commit SHA.")
     fa.add_argument("--blob", default=os.environ.get("ASCII_ARTIST_BLOB", ""), help="Expected Git blob SHA-1.")
     sub.add_parser("frontend-env", help="Verify gradio, streamlit, and curl are available.")
+    fs = sub.add_parser("frontend-slice", help="Require the complete browser-free frontend JUnit slice.")
+    fs.add_argument("frontend", choices=(*FRONTEND_TESTS, "all"))
+    fs.add_argument("junit", type=Path)
     fm = sub.add_parser("follow-main-check", help="Stage fixed JUnit providers and the JS mirror, then run locked pytest.")
     fm.add_argument("--junitxml", default="", help="Write the candidate's JUnit report to this path.")
     args = parser.parse_args(argv)
@@ -109,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_fetch_ascii_artist(ROOT, args.commit, args.blob)
     if args.command == "frontend-env":
         return cmd_frontend_env()
+    if args.command == "frontend-slice":
+        return cmd_frontend_slice(args.frontend, args.junit)
     if args.command == "follow-main-check":
         return cmd_follow_main_check(ROOT, args.junitxml)
     raise SystemExit(2)

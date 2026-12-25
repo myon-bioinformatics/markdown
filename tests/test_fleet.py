@@ -1,6 +1,5 @@
 """🚢 Fleet contracts through the parent's shared checks (vendor/fleet_check.py): vendor lock bytes and sources,
 parent workflow pins, SHA-pinned actions, CI Python setup order and the benchmark -O guard."""
-import sys
 from pathlib import Path
 import json, re, unittest
 

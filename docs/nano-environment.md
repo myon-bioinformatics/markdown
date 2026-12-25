@@ -189,11 +189,11 @@ export GRADIO_ROOT_PATH='' GRADIO_SSR_MODE=False GRADIO_VIBE_MODE=''
 export STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
 uv sync --locked --group dev --group frontend-gradio
 uv run --no-sync pytest -q tests/frontend/test_gradio.py --junitxml=gradio.xml
-python -S scripts/check_frontend_slice.py gradio gradio.xml
+python -S scripts/ci_checks.py frontend-slice gradio gradio.xml
 
 uv sync --locked --group dev --group frontend-streamlit
 uv run --no-sync pytest -q tests/frontend/test_streamlit.py --junitxml=streamlit.xml
-python -S scripts/check_frontend_slice.py streamlit streamlit.xml
+python -S scripts/ci_checks.py frontend-slice streamlit streamlit.xml
 ```
 
 Run these sequentially locally, or use separate environments when running in parallel.
@@ -204,7 +204,7 @@ With the environment opt-outs above, servers bind to loopback and telemetry, pub
 sharing and SSR are disabled.
 
 Normal CI uses `uv sync --locked --group dev --group frontend-gradio --group frontend-streamlit`,
-runs the two files together, and validates `check_frontend_slice.py all`. Both
+runs the two files together, and validates `ci_checks.py frontend-slice all`. Both
 frameworks and curl are required. Browser UI checks run in the opt-in manual lane.
 
 `frontend` still includes `frontend-gradio`, `frontend-streamlit`, and

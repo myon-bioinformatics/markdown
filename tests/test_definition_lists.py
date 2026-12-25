@@ -1,7 +1,6 @@
 """📖 markdown_to_html(definition_lists=True): ``term`` + ``: definition`` lines become ``<dl>``; without the option the output is unchanged."""
 from __future__ import annotations
 
-import json
 import random
 import re
 from pathlib import Path
@@ -9,9 +8,10 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import golden
 
 ROOT = Path(__file__).resolve().parents[1]
-GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("heading_ids")
 SOURCE = "merge commit\n: keeps the branch\n: `git merge --no-ff`\n\nsquash\n: one commit\n"
 DL = ("<dl>\n<dt>merge commit</dt>\n<dd>keeps the branch</dd>\n<dd><code>git merge --no-ff</code></dd>\n"
       "<dt>squash</dt>\n<dd>one commit</dd>\n</dl>\n")
