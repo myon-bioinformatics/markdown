@@ -10,7 +10,7 @@ Usage:
 
 from __future__ import annotations
 
-import argparse, hashlib, json, sys
+import argparse, fnmatch, hashlib, json, sys
 from pathlib import Path; from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +18,30 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import markdown as md
-from scripts.converter_cases import arguments, select_keys
+
+
+# ═══ · case selection (--case / --exclude) ═══
+
+def selector(patterns=('*',), exclude=()):
+    if isinstance(patterns, str) or isinstance(exclude, str):
+        raise TypeError('case rules must be sequences')
+    patterns, exclude = tuple(patterns), tuple(exclude)
+    if any(not isinstance(rule, str) or not rule for rule in patterns + exclude):
+        raise ValueError('case rules must be nonempty strings')
+    def matches(key, rules):
+        return any(fnmatch.fnmatchcase(key, rule) or fnmatch.fnmatchcase(key.split(':', 1)[-1], rule)
+                   for rule in rules)
+    return lambda key: matches(key, patterns) and not matches(key, exclude)
+
+
+def select_keys(keys, patterns=('*',), exclude=()):
+    selected = selector(patterns, exclude)
+    if len(keys) != len(set(keys)):
+        raise ValueError('duplicate converter case keys')
+    result = [key for key in keys if selected(key)]
+    if not result:
+        raise ValueError('no selected converter cases')
+    return result
 
 
 HTML_CASES = {
@@ -489,7 +512,12 @@ def main(argv: list[str] | None = None) -> int:
         description="Audit converter contracts across HTML/Markdown/DOM paths "
                     "without changing runtime behavior.")
     parser.add_argument("--out", help="write the JSON report to this path (default: converter_contract_audit.json)")
-    arguments(parser)
+    parser.add_argument('--case', action='append', help='case key/id glob; repeat for OR')
+    parser.add_argument('--exclude', action='append', help='exclude case key/id glob')
+    parser.add_argument('--list', action='store_true', help='list case keys without reading fixtures or converting')
+    parser.add_argument('--format', choices=('text', 'json'), default='text',
+                        help='stdout format: one-line text summary (default) or the full report as JSON; '
+                             'errors are emitted as one JSON object on stderr in json mode')
     args = parser.parse_args(argv)
 
     try:

@@ -11,7 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 import markdown as md
-from scripts.markdown_support import json_structure
+from scripts.markdown_support import json_structure, provenance
 from scripts import real_world_pages_report
 
 
@@ -298,16 +298,12 @@ def test_tohoho_round_trip_keeps_every_heading_and_link() -> None:
 # footnotes and details sections of tests/test_syntax.py).
 
 
-def _provenance() -> dict:
-    return json_structure.parse_toon((FIXTURES / "provenance.toon").read_bytes())
-
-
-BENCHMARK_FIXTURE_IDS = [f["id"] for f in _provenance()["benchmark_fixtures"] if f["path"].endswith(".md")]
+BENCHMARK_FIXTURE_IDS = [f["id"] for f in provenance()["benchmark_fixtures"] if f["path"].endswith(".md")]
 
 
 @pytest.mark.parametrize("fixture_id", BENCHMARK_FIXTURE_IDS)
 def test_real_document_reads_and_converts_without_raising(fixture_id: str) -> None:
-    entry = next(f for f in _provenance()["benchmark_fixtures"] if f["id"] == fixture_id)
+    entry = next(f for f in provenance()["benchmark_fixtures"] if f["id"] == fixture_id)
     content = (FIXTURES / entry["path"]).read_text(encoding="utf-8")
 
     inv = md.inventory(content)

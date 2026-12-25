@@ -1,8 +1,6 @@
 """🔤 markdown_to_html(abbreviations=True): *[TERM]: title lines wrap the term in <abbr title>; without the option the output is unchanged."""
 from __future__ import annotations
 
-import hashlib
-import json
 import random
 import re
 from pathlib import Path
@@ -10,22 +8,18 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import STATIC_BANNED, golden, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 # SHA-256 of markdown_to_html(source) on origin/main before the option existed (see "origin_main").
-GOLDEN = json.loads((ROOT / "tests/fixtures/abbreviations_golden.json").read_text(encoding="utf-8"))["cases"]
-HEADING_GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("abbreviations")
+HEADING_GOLDEN = golden("heading_ids")
 SOURCE = "*[HTML]: HyperText Markup Language\n\nHTML と HTMLを XHTML HTMLX\n"
 ABBR = '<abbr title="HyperText Markup Language">HTML</abbr>'
-STATIC_BANNED = re.compile(r"@keyframes|animation|transition|<script|image/gif", re.I)
 
 
 def ab(source: str, **options) -> str:
     return md.markdown_to_html(source, abbreviations=True, **options)
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def test_the_default_output_is_unchanged_and_the_option_is_off_by_default():

@@ -1,8 +1,6 @@
 """🖼️ markdown_to_html(image_figures=True): a paragraph that is one titled image becomes <figure> + <figcaption>; without the option the output is unchanged."""
 from __future__ import annotations
 
-import hashlib
-import json
 import random
 import re
 from pathlib import Path
@@ -10,22 +8,18 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import STATIC_BANNED, golden, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 # SHA-256 of markdown_to_html(source) on origin/main before the option existed (see "origin_main").
-GOLDEN = json.loads((ROOT / "tests/fixtures/image_figures_golden.json").read_text(encoding="utf-8"))["cases"]
-HEADING_GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("image_figures")
+HEADING_GOLDEN = golden("heading_ids")
 SOURCE = '![alt](a.png "cap")\n'
 FIGURE = '<figure><img src="a.png" alt="alt" title="cap" /><figcaption>cap</figcaption></figure>\n'
-STATIC_BANNED = re.compile(r"@keyframes|animation|transition|<script|image/gif", re.I)
 
 
 def fig(source: str, **options) -> str:
     return md.markdown_to_html(source, image_figures=True, **options)
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def test_the_default_output_is_unchanged_and_the_option_is_off_by_default():

@@ -1,8 +1,6 @@
 """🔢 markdown_to_html(captions=True): Table: / Figure: lines become numbered <caption> / <figcaption>; without the option the output is unchanged."""
 from __future__ import annotations
 
-import hashlib
-import json
 import random
 import re
 from pathlib import Path
@@ -10,22 +8,18 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import STATIC_BANNED, golden, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 # SHA-256 of markdown_to_html(source) on origin/main before the option existed (see "origin_main").
-GOLDEN = json.loads((ROOT / "tests/fixtures/captions_golden.json").read_text(encoding="utf-8"))["cases"]
-HEADING_GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("captions")
+HEADING_GOLDEN = golden("heading_ids")
 TABLE = "| a |\n| --- |\n| 1 |\n"
 TABLE_HTML = "<table>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n"
-STATIC_BANNED = re.compile(r"@keyframes|animation|transition|<script|image/gif", re.I)
 
 
 def cap(source: str, **options) -> str:
     return md.markdown_to_html(source, captions=True, **options)
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def captioned(number: int, text: str, label: str = "表") -> str:

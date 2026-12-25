@@ -15,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 import markdown as md
 from scripts import converter_contract_audit
-from scripts.markdown_support import json_structure
+from scripts.markdown_support import json_structure, provenance
 
 
 # ═══ · lightweight dom ═══════════════════════════════════════════════════════════════════════════════════
@@ -871,12 +871,8 @@ def test_ini_and_dotenv_are_not_forced_into_same_shape():
 FIXTURES = ROOT / "fixtures"
 
 
-def _load_provenance() -> dict:
-    return json_structure.parse_toon((FIXTURES / "provenance.toon").read_bytes())
-
-
 def test_real_world_fixtures_against_provenance() -> None:
-    data = _load_provenance()
+    data = provenance()
     for item in data["fixtures"]:
         content = (FIXTURES / item["path"]).read_text(encoding="utf-8")
         inv = md.inventory(content)
@@ -894,7 +890,7 @@ def test_real_world_fixtures_against_provenance() -> None:
 
 
 def test_unsupported_constructs_are_documented() -> None:
-    data = _load_provenance()
+    data = provenance()
     notes = {row["name"]: row["note"] for row in data["unsupported_examples"]}
     assert "bare_url_autolink" in notes
     assert "kramdown_extension_and_toc" in notes
@@ -907,7 +903,7 @@ def test_unsupported_constructs_are_documented() -> None:
 
 
 def test_footnote_example_now_renders() -> None:
-    data = _load_provenance()
+    data = provenance()
     example = next(row for row in data["supported_examples"] if row["name"] == "footnote")
     html = md.markdown_to_html(example["markdown"])
     assert '<sup class="footnote-ref">' in html
@@ -916,7 +912,7 @@ def test_footnote_example_now_renders() -> None:
 
 
 def test_details_example_now_renders() -> None:
-    data = _load_provenance()
+    data = provenance()
     example = next(row for row in data["supported_examples"] if row["name"] == "details")
     html = md.markdown_to_html(example["markdown"])
     assert "<details>" in html
@@ -925,7 +921,7 @@ def test_details_example_now_renders() -> None:
 
 
 def test_task_list_example_now_renders() -> None:
-    data = _load_provenance()
+    data = provenance()
     example = next(row for row in data["supported_examples"] if row["name"] == "task_list")
     html = md.markdown_to_html(example["markdown"])
     assert "<input" in html
@@ -935,21 +931,21 @@ def test_task_list_example_now_renders() -> None:
 
 
 def test_strikethrough_example_now_renders() -> None:
-    data = _load_provenance()
+    data = provenance()
     example = next(row for row in data["supported_examples"] if row["name"] == "strikethrough")
     html = md.markdown_to_html(example["markdown"])
     assert "<del>mistake</del>" in html
 
 
 def test_angle_autolink_example_now_renders() -> None:
-    data = _load_provenance()
+    data = provenance()
     example = next(row for row in data["supported_examples"] if row["name"] == "angle_autolink")
     html = md.markdown_to_html(example["markdown"])
     assert '<a href="https://example.com">https://example.com</a>' in html
 
 
 def test_kramdown_ial_example_converts() -> None:
-    data = _load_provenance()
+    data = provenance()
     example = next(row for row in data["supported_examples"] if row["name"] == "kramdown_ial")
     kd = md.markdown_to_kramdown(example["markdown"])
     assert "{: #intro .hero}" in kd
@@ -957,7 +953,7 @@ def test_kramdown_ial_example_converts() -> None:
 
 
 def test_unsupported_kramdown_and_liquid_examples_stay_literal() -> None:
-    data = _load_provenance()
+    data = provenance()
     for name in ("kramdown_extension_and_toc", "liquid_and_front_matter"):
         row = next(item for item in data["unsupported_examples"] if item["name"] == name)
         src = row["markdown"]
@@ -966,7 +962,7 @@ def test_unsupported_kramdown_and_liquid_examples_stay_literal() -> None:
 
 
 def test_gfm_table_example_now_renders() -> None:
-    data = _load_provenance()
+    data = provenance()
     example = next(row for row in data["supported_examples"] if row["name"] == "gfm_table")
     html = md.markdown_to_html(example["markdown"])
     assert "<table>" in html

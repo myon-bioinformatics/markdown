@@ -1,8 +1,6 @@
 """🈁 markdown_to_html(ruby=True): {漢字|かんじ} becomes <ruby>漢字<rt>かんじ</rt></ruby>; without the option the output is unchanged."""
 from __future__ import annotations
 
-import hashlib
-import json
 import random
 import re
 from pathlib import Path
@@ -10,22 +8,18 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import STATIC_BANNED, golden, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 # SHA-256 of markdown_to_html(source) on origin/main before the option existed (see "origin_main").
-GOLDEN = json.loads((ROOT / "tests/fixtures/ruby_golden.json").read_text(encoding="utf-8"))["cases"]
-HEADING_GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("ruby")
+HEADING_GOLDEN = golden("heading_ids")
 SOURCE = "{漢字|かんじ}を読む\n"
 RUBY = "<p><ruby>漢字<rt>かんじ</rt></ruby>を読む</p>\n"
-STATIC_BANNED = re.compile(r"@keyframes|animation|transition|<script|image/gif", re.I)
 
 
 def rb(source: str, **options) -> str:
     return md.markdown_to_html(source, ruby=True, **options)
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def test_the_default_output_is_unchanged_and_the_option_is_off_by_default():

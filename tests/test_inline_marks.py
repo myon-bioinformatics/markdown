@@ -1,8 +1,6 @@
 """⌨️ markdown_to_html(inline_marks=True): ++kbd++, ==mark==, ^sup^ and ~sub~; without the option the output is unchanged."""
 from __future__ import annotations
 
-import hashlib
-import json
 import random
 import re
 from pathlib import Path
@@ -10,22 +8,18 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import STATIC_BANNED, golden, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 # SHA-256 of markdown_to_html(source) on origin/main before the option existed (see "origin_main").
-GOLDEN = json.loads((ROOT / "tests/fixtures/inline_marks_golden.json").read_text(encoding="utf-8"))["cases"]
-HEADING_GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("inline_marks")
+HEADING_GOLDEN = golden("heading_ids")
 SOURCE = "++Ctrl+S++ ==x== x^2^ H~2~O ~~s~~\n"
 MARKED = "<p><kbd>Ctrl+S</kbd> <mark>x</mark> x<sup>2</sup> H<sub>2</sub>O <del>s</del></p>\n"
-STATIC_BANNED = re.compile(r"@keyframes|animation|transition|<script|image/gif", re.I)
 
 
 def im(source: str, **options) -> str:
     return md.markdown_to_html(source, inline_marks=True, **options)
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def test_the_default_output_is_unchanged_and_the_option_is_off_by_default():

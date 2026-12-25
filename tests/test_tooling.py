@@ -26,7 +26,7 @@ from scripts import markdown_repository_diagnostics as diagnostics
 # ═══ · frontend nano ci ══════════════════════════════════════════════════════════════════════════════════
 # Offline contracts for dependency slices and fail-closed frontend evidence.
 
-from scripts import check_frontend_slice as checker
+from scripts import ci_checks
 
 
 from scripts.markdown_support import cli_args
@@ -53,13 +53,13 @@ class FrontendNanoTests(unittest.TestCase):
 
     def test_expected_identities_cover_every_existing_slice_test(self):
         actual = set()
-        for frontend in checker.EXPECTED:
+        for frontend in ci_checks.FRONTEND_TESTS:
             path = ROOT / f'tests/frontend/test_{frontend}.py'
             tree = ast.parse(path.read_text())
             actual.update((f'tests.frontend.{path.stem}', node.name)
                           for node in tree.body
                           if isinstance(node, ast.FunctionDef) and node.name.startswith('test_'))
-        expected = set.union(*checker.EXPECTED.values())
+        expected = set.union(*ci_checks.FRONTEND_TESTS.values())
         self.assertEqual(actual, expected)
         self.assertEqual(len(expected), 7)
 
@@ -69,13 +69,13 @@ class FrontendNanoTests(unittest.TestCase):
         self.assertNotIn('matrix:', block)
         self.assertIn('--group frontend-gradio --group frontend-streamlit ', block)
         self.assertIn('uv run --no-sync pytest -q', block)
-        self.assertIn('scripts/check_frontend_slice.py all', block)
+        self.assertIn('scripts/ci_checks.py frontend-slice all', block)
         self.assertIn('scripts/ci_checks.py frontend-env', block)
         self.assertIn('if-no-files-found: error', block)
         self.assertNotIn('playwright install', block)
-        ci_checks = (ROOT / 'scripts/ci_checks.py').read_text()
-        self.assertIn('for framework in ("gradio", "streamlit"):', ci_checks)
-        for frontend in checker.EXPECTED:
+        source = (ROOT / 'scripts/ci_checks.py').read_text()
+        self.assertIn('for framework in ("gradio", "streamlit"):', source)
+        for frontend in ci_checks.FRONTEND_TESTS:
             self.assertIn(f'tests/frontend/test_{frontend}.py', block)
         self.assertNotIn('workflow_dispatch:', workflow)
         self.assertNotIn('frontend-smoke:', workflow)
@@ -83,7 +83,7 @@ class FrontendNanoTests(unittest.TestCase):
     def test_complete_reports_and_rejection_probes(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'junit.xml'
-            choices = dict(checker.EXPECTED, all=set.union(*checker.EXPECTED.values()))
+            choices = dict(ci_checks.FRONTEND_TESTS, all=set.union(*ci_checks.FRONTEND_TESTS.values()))
             for frontend, identities in choices.items():
                 for mutation in ('good', 'missing', 'duplicate', 'renamed', 'skipped', 'failure', 'error'):
                     with self.subTest(frontend=frontend, mutation=mutation):
@@ -102,10 +102,10 @@ class FrontendNanoTests(unittest.TestCase):
                             ET.SubElement(case, mutation)
                         ET.ElementTree(root).write(path)
                         if mutation == 'good':
-                            checker.check(frontend, path)
+                            ci_checks.cmd_frontend_slice(frontend, path)
                         else:
                             with self.assertRaises(ValueError):
-                                checker.check(frontend, path)
+                                ci_checks.cmd_frontend_slice(frontend, path)
 
 
 # ═══ · installable project ═══════════════════════════════════════════════════════════════════════════════

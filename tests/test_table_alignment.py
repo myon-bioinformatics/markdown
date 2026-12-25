@@ -1,8 +1,6 @@
 """📐 markdown_to_html(table_alignment=True): GFM alignment colons become text-align; without the option the output is unchanged."""
 from __future__ import annotations
 
-import hashlib
-import json
 import random
 import re
 from pathlib import Path
@@ -10,11 +8,12 @@ from pathlib import Path
 import pytest
 
 import markdown as md
+from scripts.markdown_support import STATIC_BANNED, golden, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 # SHA-256 of markdown_to_html(source) on origin/main before the option existed (see "origin_main").
-GOLDEN = json.loads((ROOT / "tests/fixtures/table_alignment_golden.json").read_text(encoding="utf-8"))["cases"]
-HEADING_GOLDEN = json.loads((ROOT / "tests/fixtures/heading_ids_golden.json").read_text(encoding="utf-8"))["cases"]
+GOLDEN = golden("table_alignment")
+HEADING_GOLDEN = golden("heading_ids")
 SOURCE = "| a | b | c | d |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |\n"
 TABLE = ("<table>\n<thead>\n"
          '<tr><th style="text-align:left">a</th><th style="text-align:center">b</th>'
@@ -23,15 +22,10 @@ TABLE = ("<table>\n<thead>\n"
          '<tr><td style="text-align:left">1</td><td style="text-align:center">2</td>'
          '<td style="text-align:right">3</td><td>4</td></tr>\n'
          "</tbody>\n</table>\n")
-STATIC_BANNED = re.compile(r"@keyframes|animation|transition|<script|image/gif", re.I)
 
 
 def ta(source: str, **options) -> str:
     return md.markdown_to_html(source, table_alignment=True, **options)
-
-
-def sha(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def test_the_default_output_is_unchanged_and_the_option_is_off_by_default():
