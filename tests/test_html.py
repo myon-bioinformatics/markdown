@@ -15,6 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 import markdown as md
 from scripts import converter_contract_audit
+from scripts.markdown_support import json_structure
 
 
 # ═══ · lightweight dom ═══════════════════════════════════════════════════════════════════════════════════
@@ -871,7 +872,7 @@ FIXTURES = ROOT / "fixtures"
 
 
 def _load_provenance() -> dict:
-    return yaml.safe_load((FIXTURES / "provenance.yaml").read_text(encoding="utf-8"))
+    return json_structure.parse_toon((FIXTURES / "provenance.toon").read_bytes())
 
 
 def test_real_world_fixtures_against_provenance() -> None:
@@ -974,7 +975,7 @@ def test_gfm_table_example_now_renders() -> None:
 
 
 def test_json_fixture_roundtrip_helpers() -> None:
-    payload = json.loads((FIXTURES / "roundtrip.json").read_text(encoding="utf-8"))
+    payload = json_structure.parse_toon((FIXTURES / "roundtrip.toon").read_bytes())
     rt = payload["roundtrip"]
     assert md.html_image_to_markdown(rt["html_image"]) == rt["markdown_image"]
     assert md.html_link_to_markdown(rt["html_link"]) == rt["markdown_link"]
@@ -985,7 +986,7 @@ def test_json_fixture_roundtrip_helpers() -> None:
         assert key in inv
 
 
-def test_yaml_json_toml_serialize_inventory(tmp_path: Path) -> None:
+def test_yaml_json_toon_serialize_inventory(tmp_path: Path) -> None:
     content = (FIXTURES / "vscode_readme_snippet.md").read_text(encoding="utf-8")
     inv = md.inventory(content)
     slim = {
@@ -997,30 +998,22 @@ def test_yaml_json_toml_serialize_inventory(tmp_path: Path) -> None:
 
     yaml_path = tmp_path / "inv.yaml"
     json_path = tmp_path / "inv.json"
-    toml_path = tmp_path / "inv.toml"
+    toon_path = tmp_path / "inv.toon"
 
     yaml_path.write_text(yaml.safe_dump(slim, sort_keys=True), encoding="utf-8")
     json_path.write_text(json.dumps(slim, indent=2), encoding="utf-8")
 
-    # TOML write via stdlib is awkward for nested lists; keep a tiny document.
-    toml_path.write_text(
-        "[counts]\n"
-        f"heading_count = {slim['heading_count']}\n"
-        f"link_count = {slim['link_count']}\n"
-        f"image_count = {slim['image_count']}\n",
-        encoding="utf-8",
-    )
+    toon_path.write_text(json_structure.dump_toon({"counts": slim}), encoding="utf-8")
 
     assert yaml.safe_load(yaml_path.read_text(encoding="utf-8"))["heading_count"] == slim[
         "heading_count"
     ]
     assert json.loads(json_path.read_text(encoding="utf-8"))["link_count"] == slim["link_count"]
 
-    tomllib = pytest.importorskip("tomllib")
-    loaded = tomllib.loads(toml_path.read_text(encoding="utf-8"))
-    assert loaded["counts"]["image_count"] == slim["image_count"]
+    loaded = json_structure.parse_toon(toon_path.read_bytes())
+    assert loaded["counts"] == slim
 
-    meta = tomllib.loads((FIXTURES / "meta.toml").read_text(encoding="utf-8"))
+    meta = json_structure.parse_toon((FIXTURES / "meta.toon").read_bytes())
     assert meta["meta"]["name"] == "markdown-single-file"
     assert meta["expect"]["heading_title"] == "Hello"
 

@@ -21,8 +21,8 @@ def test_every_fixture_requires_both_real_pngs(tmp_path, broken):
     kit = os.environ.get("BROWSER_TEST_KIT")
     if not kit:
         pytest.skip("integration requires the pinned BrowserTestKit checkout")
-    provenance = tmp_path / "provenance.yaml"
-    provenance.write_text("benchmark_fixtures:\n  - {id: first, path: first.html}\n  - {id: second, path: second.html}\n  - {id: ignored, path: readme.md}\n")
+    provenance = tmp_path / "provenance.toon"
+    provenance.write_text("benchmark_fixtures[3]{id,path}:\n  first,first.html\n  second,second.html\n  ignored,readme.md\n")
     images = check_report_screenshots.required_images(tmp_path / "site", provenance)
     assert len(images) == 4
     for image in images:
@@ -38,9 +38,9 @@ def test_every_fixture_requires_both_real_pngs(tmp_path, broken):
     assert (result.returncode == 0) == (broken is None), result.stderr
 
 
-@pytest.mark.parametrize("entries", ["[]", "[{id: same, path: a.html}, {id: same, path: b.html}]", "[{id: ../escape, path: a.html}]"])
+@pytest.mark.parametrize("entries", ["[0]:", "[2]{id,path}:\n  same,a.html\n  same,b.html", "[1]{id,path}:\n  ../escape,a.html"])
 def test_empty_duplicate_or_unsafe_fixture_set_fails(tmp_path, entries):
-    path = tmp_path / "provenance.yaml"
-    path.write_text("benchmark_fixtures: " + entries)
+    path = tmp_path / "provenance.toon"
+    path.write_text("benchmark_fixtures" + entries + "\n")
     with pytest.raises(ValueError):
         check_report_screenshots.required_images(tmp_path, path)

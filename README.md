@@ -42,12 +42,12 @@ ironmate などで使っていた `markdown.py` を、同じファイル名の�
 | --- | --- |
 | `markdown.py` | **Canonical vendoring artifact** — stdlib-only single module. Standalone users copy the file from GitHub; consumers may also pin it as `vendor/markdown.py` |
 | `tests/` | pytest = correctness |
-| `fixtures/` | Famous-README-inspired offline snippets + YAML/JSON/TOML + `benchmark/` (real, sourced Markdown) |
+| `fixtures/` | Famous-README-inspired offline snippets + 📜 TOON fixture data (`provenance.toon`, `roundtrip.toon`, `meta.toon`) + `benchmark/` (real, sourced Markdown) |
 | `demos/gradio_app.py` | Optional: paste/upload → instant analysis. `analyze()` has zero UI deps — call it directly |
 | `demos/streamlit_app.py` | Optional: sectioned headings/links/images/HTML/code view. `build_view()` has zero UI deps — call it directly |
 | `demos/chat_ui_demo.py` | Optional: generic mock chat screen — assistant replies built with `markdown.py`'s generation helpers, rendered by Gradio's `Chatbot` |
 | `docs/antipatterns.md` | Stable library/integration anti-pattern IDs plus concrete CI/Docker/Playwright incidents, root causes, fixes, and regression lessons |
-| `scripts/real_world_pages_report.py` | Local, best-effort report (not published; the README benchmark keeps only the counts): original vs. `html_to_markdown()`→`markdown_to_html()` round-trip, screenshotted via Playwright's own CLI, for every real HTML fixture in `fixtures/provenance.yaml`. The page shell, stylesheet and table come from PySaiyanWeBoo's `web_ui` (dev group, pinned to a commit) |
+| `scripts/real_world_pages_report.py` | Local, best-effort report (not published; the README benchmark keeps only the counts): original vs. `html_to_markdown()`→`markdown_to_html()` round-trip, screenshotted via Playwright's own CLI, for every real HTML fixture in `fixtures/provenance.toon`. The page shell, stylesheet and table come from PySaiyanWeBoo's `web_ui` (dev group, pinned to a commit) |
 
 ## Optional Gradio-only nano environment
 
@@ -437,9 +437,11 @@ stance below); it's knowing exactly where the edges are, and pinning that down s
 is a deliberate decision, not a silent regression.
 
 Sources (full provenance — commit SHA, license, exact excerpted line ranges — in
-[`fixtures/provenance.yaml`](fixtures/provenance.yaml)):
+[`fixtures/provenance.toon`](fixtures/provenance.toon)). Excerpts are fetched verbatim from the pinned commit, with only GitHub Docs' own
+Liquid templating stripped from prose lines (never from fenced code); `fetched_at` is when the benchmark was built.
+A plain website has no commit, so its provenance is `fetched_at` plus the SHA-256 of the vendored bytes):
 
-- **CommonMark spec** (`fixtures/benchmark/commonmark_examples.yaml`) — 13 of the spec's own 655
+- **CommonMark spec** (`fixtures/benchmark/commonmark_examples.toon`) — 13 of the spec's own 655
   numbered examples (spec version 0.31.2), covering headings, emphasis, nested emphasis, escaping,
   blockquotes, nested lists, fenced/inline code, horizontal rules, links, and two emphasis edge cases
 - **GitHub Docs** (`fixtures/benchmark/github_docs_markdown.md`) — real excerpts from
@@ -614,7 +616,7 @@ The Pages workflow checks out the PR head before generating diagnostics.
 ## Shared screenshot evidence
 
 `scripts/real_world_pages_report.py` and `scripts/check_report_screenshots.py` stay as a local, best-effort lane:
-every HTML entry in `fixtures/provenance.yaml` gets `original.png` and `roundtrip.png`, checked with BrowserTestKit's
+every HTML entry in `fixtures/provenance.toon` gets `original.png` and `roundtrip.png`, checked with BrowserTestKit's
 shared stdlib `check_png.py` and current-run receipts (`tests/test_report_screenshot_evidence.py`, which runs when
 `BROWSER_TEST_KIT` points at a checkout). CI no longer captures or publishes them, because the real-world page is
 vendored for parser benchmarks only, not redistribution. See the

@@ -8,17 +8,17 @@ from urllib.parse import unquote, urlparse
 
 import pysaiyanweboo
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 import markdown as md
+from scripts.markdown_support import json_structure
 from scripts import real_world_pages_report
 
 
 # ═══ · benchmark commonmark ══════════════════════════════════════════════════════════════════════════════
 # CommonMark spec examples as a stress test -- not a compliance claim.
 #
-# Loads fixtures/benchmark/commonmark_examples.yaml (13 of the official
+# Loads fixtures/benchmark/commonmark_examples.toon (13 of the official
 # CommonMark spec's own numbered examples) and asserts markdown_to_html()'s
 # *current* output for each matches the recorded ``our_html`` baseline. This
 # module isn't a full CommonMark engine (see markdown.py's own SUPPORTED /
@@ -27,8 +27,20 @@ from scripts import real_world_pages_report
 # not an aspiration that everything here passes.
 #
 # If markdown.py's parsing genuinely changes (a real fix, not an accident),
-# update the matching ``our_html`` / ``classification`` in the YAML deliberately
+# update the matching ``our_html`` / ``classification`` in the TOON file deliberately
 # -- a diff there is a design decision, not something to silence.
+#
+# Provenance: commonmark/commonmark-spec, spec version 0.31.2, CC-BY-SA 4.0
+# (fixtures/provenance.toon has the exact commit SHA). ``our_html`` is
+# markdown_to_html()'s current output minus its trailing newline -- a recorded
+# baseline, not a claim that it is correct. ``classification`` is one of:
+#   PASS        - our output matches CommonMark's expected output exactly.
+#   DEGRADED    - structure partly recognized and text preserved, but not
+#                 CommonMark's structure (e.g. nesting collapsed).
+#   UNSUPPORTED - not recognized; it falls back to an escaped plain paragraph
+#                 with no data loss.
+#   FAIL        - actively wrong: conversions missing that should apply, or
+#                 applied that shouldn't (a false positive).
 
 
 BENCHMARK_COMMONMARK_FIXTURES = ROOT / "fixtures" / "benchmark"
@@ -36,7 +48,7 @@ VALID_CLASSIFICATIONS = {"PASS", "DEGRADED", "UNSUPPORTED", "FAIL"}
 
 
 def _load_examples() -> list[dict]:
-    data = yaml.safe_load((BENCHMARK_COMMONMARK_FIXTURES / "commonmark_examples.yaml").read_text(encoding="utf-8"))
+    data = json_structure.parse_toon((BENCHMARK_COMMONMARK_FIXTURES / "commonmark_examples.toon").read_bytes())
     return data["examples"]
 
 
@@ -62,7 +74,7 @@ def test_recorded_output_matches_current_behavior(example: dict) -> None:
     actual = md.markdown_to_html(example["markdown"]).rstrip("\n")
     assert actual == example["our_html"], (
         f"{example['id']} (spec example {example['spec_example']}): "
-        f"behavior changed -- update commonmark_examples.yaml deliberately if this is a real fix"
+        f"behavior changed -- update commonmark_examples.toon deliberately if this is a real fix"
     )
 
 
@@ -125,7 +137,7 @@ def test_classification_summary_is_printable() -> None:
 # the other benchmark fixtures do.
 #
 # The real-world section below fills that gap: fixtures/benchmark/
-# tohoho_web_home.html is a real, vendored page (see fixtures/provenance.yaml
+# tohoho_web_home.html is a real, vendored page (see fixtures/provenance.toon
 # for its fetched_at/sha256), not synthetic -- checking how far
 # html_to_markdown() gets on an actual, dense, real site rather than a
 # hand-picked tag inventory.
@@ -198,7 +210,7 @@ def test_round_trip_does_not_crash_on_the_repos_own_readme() -> None:
 
 # --- Real-world HTML: fixtures/benchmark/tohoho_web_home.html ---
 #
-# A real, vendored page (not synthetic -- see fixtures/provenance.yaml),
+# A real, vendored page (not synthetic -- see fixtures/provenance.toon),
 # dense with the constructs the SAMPLE_HTML snippet above never exercises
 # at real-world scale: 263 links, 25 headings (1 h1 + 24 h2), semantic
 # <header>/<aside>/<main>/<footer> wrappers html_to_markdown() doesn't
@@ -210,7 +222,7 @@ def _tohoho_html() -> str:
 
 
 def test_tohoho_fixture_has_the_constructs_it_claims() -> None:
-    """Matches fixtures/provenance.yaml's own note for this fixture."""
+    """Matches fixtures/provenance.toon's own note for this fixture."""
     html = _tohoho_html()
     assert html.count("<h1") == 1
     assert html.count("<h2") == 24
@@ -271,7 +283,7 @@ def test_tohoho_round_trip_keeps_every_heading_and_link() -> None:
 # Unlike the CommonMark spec examples (tiny, isolated constructs), these are
 # excerpts of actual documents people read every day: GitHub's own Markdown
 # docs, a real project's CONTRIBUTING.md, and a real project's CHANGELOG.md
-# (see fixtures/provenance.yaml for exact sources / commits / license).
+# (see fixtures/provenance.toon for exact sources / commits / license).
 #
 # The goal here (per the benchmark's own brief) is not "make everything
 # pass" -- it's proving these don't crash, and pinning down exactly which
@@ -287,7 +299,7 @@ def test_tohoho_round_trip_keeps_every_heading_and_link() -> None:
 
 
 def _provenance() -> dict:
-    return yaml.safe_load((FIXTURES / "provenance.yaml").read_text(encoding="utf-8"))
+    return json_structure.parse_toon((FIXTURES / "provenance.toon").read_bytes())
 
 
 BENCHMARK_FIXTURE_IDS = [f["id"] for f in _provenance()["benchmark_fixtures"] if f["path"].endswith(".md")]
@@ -322,7 +334,7 @@ def test_github_docs_fixture_has_the_constructs_it_claims() -> None:
 
 
 def test_github_docs_tables_render_as_html_tables() -> None:
-    """Matches fixtures/provenance.yaml: the live Style/Syntax table is supported."""
+    """Matches fixtures/provenance.toon: the live Style/Syntax table is supported."""
     content = _github_docs_content()
     html = md.markdown_to_html(content)
     assert "<table>" in html

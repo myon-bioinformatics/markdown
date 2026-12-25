@@ -399,4 +399,4 @@
 - <img src="https://avatars.githubusercontent.com/u/12586868?v&#x3D;4&amp;s&#x3D;18" alt="avatar" width="18"/> [Dmitriy Mozgovoy](https://github.com/DigitalBrainJS "+98/-46 (#6582 )")
 - <img src="https://avatars.githubusercontent.com/u/3534453?v&#x3D;4&amp;s&#x3D;18" alt="avatar" width="18"/> [Jacques Germishuys](https://github.com/jacquesg "+5/-1 (#6524 )")
 
-<!-- Truncated: this is the first 400 of 1416 lines of the real CHANGELOG.md as of the pinned commit. See fixtures/provenance.yaml for the exact source. -->
+<!-- Truncated: this is the first 400 of 1416 lines of the real CHANGELOG.md as of the pinned commit. See fixtures/provenance.toon for the exact source. -->

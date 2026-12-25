@@ -4,13 +4,15 @@ from __future__ import annotations
 import argparse, subprocess, sys
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.markdown_support import json_structure  # noqa: E402
 
 
 def required_images(out: Path, provenance: Path) -> list[Path]:
-    entries = yaml.safe_load(provenance.read_text(encoding="utf-8"))["benchmark_fixtures"]
+    entries = json_structure.parse_toon(provenance.read_bytes())["benchmark_fixtures"]
     ids = [item["id"] for item in entries if item["path"].endswith(".html")]
     if not ids or len(ids) != len(set(ids)):
         raise ValueError("expected a nonempty unique set of HTML fixture identities")
@@ -24,7 +26,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("--kit", type=Path, required=True)
-    parser.add_argument("--provenance", type=Path, default=ROOT / "fixtures/provenance.yaml")
+    parser.add_argument("--provenance", type=Path, default=ROOT / "fixtures/provenance.toon")
     parser.add_argument("--sha")
     parser.add_argument("--run-id")
     parser.add_argument("--run-attempt")
