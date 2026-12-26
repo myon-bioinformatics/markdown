@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform != 'emscripten'",
@@ -1419,7 +1419,7 @@ wheels = [
 [[package]]
 name = "pysaiyanweboo"
 version = "0.1.0"
-source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#5f37512ca3fcde7061e05aab7d3396fa81f5edbf" }
+source = { git = "https://github.com/myon-bioinformatics/PySaiyanWeBoo?rev=main#73006a157a01eb8f0749b62f37387faa81dd1a87" }
 
 [[package]]
 name = "pytest"
