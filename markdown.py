@@ -56,6 +56,7 @@ __all__ = [
     "ial",
     "with_attributes",
     "alert_stylesheet",
+    "cards_stylesheet",
     "default_stylesheet",
     "span_stylesheet",
     "is_probably_url",
@@ -71,6 +72,7 @@ __all__ = [
     "task_item",
     "task_list",
     "details",
+    "cards",
     "footnote_ref",
     "footnote",
     "code_block",
@@ -198,6 +200,9 @@ SUPPORTED = {
         "(<https://...> / <http://...> -> <a href>; bare URLs stay literal)",
         ":::details summary containers in markdown_to_html "
         "(Zenn-style :::details ... ::: -> <details><summary>; raw HTML <details> stays escaped)",
+        ":::cards label containers in markdown_to_html (cards separated by an unfenced --- line -> one "
+        "<div class=\"markdown-cards\"> row of <section class=\"markdown-card\">, each with its ▦ n / N place; "
+        "swapped sideways by CSS scroll-snap from cards_stylesheet(), no script; html_to_markdown restores the container)",
         "GFM/Pandoc-like footnotes in markdown_to_html "
         "([^id] refs + [^id]: definitions -> <sup><a> + <section class=\"footnotes\">)",
         "simple HTML <table> in html_to_markdown (GFM pipe table; headerless rows use an empty header)",
@@ -224,6 +229,7 @@ SUPPORTED = {
         "GitLab > [!note] generation)",
         "bullet_list / numbered_list / task_item / task_list",
         "details (Zenn :::details summary / body; markdown_to_html -> <details><summary>)",
+        "cards (:::cards label / bodies joined by ---; markdown_to_html -> one sideways row of cards)",
         "footnote_ref / footnote ([^id] inline ref and [^id]: definition)",
         "inline_code / code_block / json_block",
         "mermaid_block / extract_mermaid_blocks (opaque Mermaid source only; no parsing/rendering)",
@@ -238,6 +244,7 @@ SUPPORTED = {
         "escape-injection safe, color=False for pipes; fences drawn by the caller's "
         "fence_renderers, the same hook as markdown_to_html (e.g. ascii_artist figures as text); "
         "footnotes collected at the end, :::details as ▸ summary + indented body, "
+        ":::cards as ▦ label（N） + ── n / N ── per card with the body indented, "
         "inline/display math as plain-text approximations), Markdown -> plain text (markers dropped, "
         "links as words (url), fenced code kept)",
         "dialects: Markdown <-> Slack mrkdwn / Org-mode / MediaWiki / Jira wiki on the markdown lite "
@@ -272,6 +279,8 @@ UNSUPPORTED = {
         "numbered-list task items (1. [ ] stays ordinary <li> text; only -/*/ + markers are tasks)",
         "raw HTML <details> in Markdown (escaped, not passed through; use details() / :::details)",
         "nested :::details / ::::details containers (the first ::: closes the block)",
+        "nested :::cards / :::details inside :::cards (the first ::: closes the row; "
+        "card bodies are paragraphs and fenced code, as in :::details)",
         "footnote lazy continuation (unindented wrapping stays a new paragraph; "
         "only 2+ space / tab indented continuation is kept). Unused definitions are "
         "dropped. Undefined [^id] stays literal. Duplicate ids: first definition wins",
@@ -384,7 +393,13 @@ _DETAILS_OPEN_RE = re.compile(
     r"^\s{0,3}:::details(?:[ \t]+(.*))?\s*$",
     re.IGNORECASE,
 )
+_CARDS_OPEN_RE = re.compile(
+    r"^\s{0,3}:::cards(?:[ \t]+(.*))?\s*$",
+    re.IGNORECASE,
+)
+_CARDS_SPLIT_RE = re.compile(r"^\s*-{3,}\s*$")
 _COLON_CONTAINER_CLOSE_RE = re.compile(r"^\s{0,3}:::\s*$")
+_CARDS_DEFAULT_LABEL = "カード"  # the row's accessible name when the author gave none; html_to_markdown reads it back as no label
 _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]\s]+)\]:[ \t]?(.*)$")
 _FOOTNOTE_CONT_RE = re.compile(r"^(?: {2,}|\t)(.*)$")
 _FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]\s]+)\]")
@@ -1126,7 +1141,7 @@ def _skip_fence(lines: list[str], i: int) -> int:
 
 
 def _details_span_end(lines: list[str], start: int) -> int:
-    """Index after the ``:::details`` container opened at ``start`` (only an unfenced ``:::`` closes it)."""
+    """Index after the ``:::details`` or ``:::cards`` container opened at ``start`` (only an unfenced ``:::`` closes it)."""
     i = start + 1
     while i < len(lines):
         if _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
@@ -1142,7 +1157,7 @@ def _details_span_end(lines: list[str], start: int) -> int:
 def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int, str]]:
     """``(position, level, title)`` of every ATX heading that ``markdown_to_html`` renders as ``<h1>``–``<h6>``, in order.
 
-    Mirrors the block loop of ``markdown_to_html``: fenced code, ``:::details`` containers and plain blockquotes render
+    Mirrors the block loop of ``markdown_to_html``: fenced code, ``:::details`` / ``:::cards`` containers and plain blockquotes render
     no headings; alert bodies (``> [!NOTE]``, ``:::note``, ``:::message``) are rendered as Markdown again; footnote
     definitions are dropped first. ``positions`` (parallel to ``lines``) labels each line; a nested body labels its lines
     with the line numbers of the outermost document, so a heading is found again by that line number when it is rendered."""
@@ -1186,7 +1201,7 @@ def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int
             # The closing ``:::`` renders nothing; continuing right after the body gives the same headings.
             i = j
             continue
-        if _details_open_summary(line) is not None:
+        if _details_open_summary(line) is not None or _cards_open_label(line) is not None:
             i = _details_span_end(kept, i)
             continue
         if _unquote_blockquote_line(line) is not None:
@@ -2003,6 +2018,25 @@ def details(summary: str, body: str = "") -> str:
     if not body_text.endswith("\n"):
         body_text += "\n"
     return f"{opener}\n{body_text}:::\n"
+
+
+def cards(items: Iterable[str], label: str = "") -> str:
+    """Build one row of swappable cards (``:::cards``): each item is a card body, joined by ``---`` lines.
+
+    ``markdown_to_html()`` turns this into ``<div class="markdown-cards">`` holding one
+    ``<section class="markdown-card">`` per card with its ``▦ n / N`` place; with
+    :func:`cards_stylesheet` one card shows, the next peeks, and the reader scrolls sideways
+    (CSS scroll-snap, no script). ``markdown_to_terminal()`` lists every card under ``── n / N ──``.
+    A card body follows the ``:::details`` body contract (paragraphs and fenced code, with the
+    caller's ``fence_renderers``). Empty items are dropped; nesting is unsupported (the first
+    ``:::`` closes the row), and a ``---`` line outside a fence always starts the next card.
+    """
+    label_line = str(label).replace("\n", " ").strip()
+    opener = f":::cards {label_line}" if label_line else ":::cards"
+    bodies = [text.strip("\n") for text in (str(item) for item in items) if text.strip()]
+    if not bodies:
+        return f"{opener}\n:::\n"
+    return opener + "\n" + "\n---\n".join(bodies) + "\n:::\n"
 
 
 def footnote_ref(ident: str) -> str:
@@ -3954,7 +3988,7 @@ def _is_heading_or_paragraph_line(line: str) -> bool:
         return False
     if _FOOTNOTE_DEF_RE.match(line):
         return False
-    if _details_open_summary(line) is not None:
+    if _details_open_summary(line) is not None or _cards_open_label(line) is not None:
         return False
     if _COLON_CONTAINER_CLOSE_RE.match(line):
         return False
@@ -4190,13 +4224,18 @@ def _sanitize_url_scheme(value: str) -> str:
     return ""
 
 
+def _is_cards_row(tag: str, class_value: str | None) -> bool:
+    """A ``:::cards`` row as ``markdown_to_html`` writes it: the one ``<div>`` the lightweight DOM keeps."""
+    return tag == "div" and "markdown-cards" in (class_value or "").split()
+
+
 def _dom_sanitize_attrs(tag: str, attrs: list[tuple[str, str | None]]) -> dict[str, str]:
     safe: dict[str, str] = {}
     for raw_key, raw_value in attrs:
         key = raw_key.lower()
         if key.startswith("on") or key == "style":
             continue
-        if key not in _DOM_COMMON_ATTRS and not key.startswith("data-"):
+        if key not in _DOM_COMMON_ATTRS and not key.startswith("data-") and not (tag == "div" and key == "aria-label"):
             continue
         value = raw_value or ""
         if key in _DOM_URL_ATTRS:
@@ -4226,7 +4265,7 @@ class _LightweightDomParser(HTMLParser):
         node = HtmlNode(
             "element",
             tag=tag,
-            attrs=_dom_sanitize_attrs(tag, attrs) if tag in _DOM_SAFE_TAGS else {},
+            attrs=_dom_sanitize_attrs(tag, attrs) if tag in _DOM_SAFE_TAGS or _is_cards_row(tag, dict(attrs).get("class")) else {},
         )
         assert self.stack[-1].children is not None
         self.stack[-1].children.append(node)
@@ -4327,9 +4366,9 @@ def dom_to_html(node: HtmlNode) -> str:
         if current.kind != "element":
             return children
         tag = current.tag.lower()
-        if tag not in _DOM_SAFE_TAGS:
-            return children
         attrs = current.attrs or {}
+        if tag not in _DOM_SAFE_TAGS and not _is_cards_row(tag, attrs.get("class")):
+            return children
         if tag == "a" and not attrs.get("href"):
             return children
         if tag == "img" and not attrs.get("src"):
@@ -4500,6 +4539,14 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
                     html_text_content(child) for child in node.children if child.tag == "summary").strip())])
                 walk([child for child in node.children if child.tag != "summary"], kind)
                 said("text", [HtmlNode("text", text=":::")])
+            elif _is_cards_row(node.tag, node.attrs.get("class")):  # a :::cards row: its lines as typed, each card's body as blocks
+                label = node.attrs.get("aria-label", "")
+                said("text", [HtmlNode("text", text=":::cards " + ("" if label == _CARDS_DEFAULT_LABEL else label))])
+                for number, card in enumerate(child for child in node.children if child.tag == "section"):
+                    if number:
+                        said("text", [HtmlNode("text", text="---")])
+                    walk([child for child in card.children if "markdown-card-count" not in child.attrs.get("class", "")], kind)
+                said("text", [HtmlNode("text", text=":::")])
             elif node.tag == "section" and "footnotes" in node.attrs.get("class", ""):
                 walk(node.children, "footnotes")
             elif node.tag == "p":
@@ -4580,6 +4627,7 @@ class _HTMLToMarkdownParser(HTMLParser):
         self._in_thead = False
         self._block_attr_suffixes: list[str] = []
         self._details_stack: list[dict[str, Any]] = []
+        self._cards_stack: list[dict[str, Any]] = []  # open :::cards rows, their open card and its count line, by tag depth
         self._blockquote_paragraphs: list[int] = []
         self._skip_next_list_structural_whitespace = False
         self._protected_trailing_space_kind: str | None = None
@@ -4705,6 +4753,16 @@ class _HTMLToMarkdownParser(HTMLParser):
             return
         if tag in {"tbody", "tfoot", "caption", "colgroup", "col"}:
             return
+        if self._table_cell is None and not self._table_depth:
+            classes = attr.get("class", "").split()
+            row = self._cards_stack[-1] if self._cards_stack else None
+            if _is_cards_row(tag, attr.get("class")):
+                self._cards_stack.append({"depth": len(self._open_tags), "start": len(self.parts), "cards": [],
+                                          "label": " ".join(attr.get("aria-label", "").split())})
+            elif row is not None and tag == "section" and "markdown-card" in classes and "card" not in row:
+                row["card"] = (len(self._open_tags), len(self.parts))
+            elif row is not None and tag == "p" and "markdown-card-count" in classes and "card" in row:
+                row["count"] = (len(self._open_tags), len(self.parts))
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
             self._trim_structural_boundary()
             level = int(tag[1])
@@ -4818,6 +4876,29 @@ class _HTMLToMarkdownParser(HTMLParser):
             if current.get("special") and parent_tag == "details":
                 current["summary_start"] = len(self.parts)
 
+    def _close_cards(self) -> None:
+        """Close what the tag that just ended held of a ``:::cards`` row: the count line (dropped), a card, the row."""
+        while self._cards_stack:
+            row = self._cards_stack[-1]
+            depth = len(self._open_tags)
+            if "count" in row and row["count"][0] > depth:
+                del self.parts[row.pop("count")[1]:]
+            if "card" in row and row["card"][0] > depth:
+                start = row.pop("card")[1]
+                body = _collapse_blank_runs("".join(self.parts[start:]), 1).strip()
+                del self.parts[start:]
+                if body:
+                    row["cards"].append(body)
+            if row["depth"] <= depth:
+                return
+            self._cards_stack.pop()
+            loose = _collapse_blank_runs("".join(self.parts[row["start"]:]), 1).strip()  # text outside any card
+            del self.parts[row["start"]:]
+            bodies = [*row["cards"], *([loose] if loose else [])]
+            label = "" if row["label"] == _CARDS_DEFAULT_LABEL else row["label"]
+            if bodies:
+                self._emit("\n\n" + cards(bodies, label) + "\n")
+
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
         implicitly_closed: list[str] = []
@@ -4890,6 +4971,7 @@ class _HTMLToMarkdownParser(HTMLParser):
                 if parent_tag == "blockquote":
                     return
             self._emit("\n\n")
+            self._close_cards()
         elif tag in {"strong", "b"} and matched_open_tag:
             self._emit("**")
         elif tag in {"em", "i"} and matched_open_tag:
@@ -4946,6 +5028,8 @@ class _HTMLToMarkdownParser(HTMLParser):
                 self._skip_next_list_structural_whitespace = True
             else:
                 self._emit("\n")
+        elif tag in {"div", "section"}:
+            self._close_cards()
 
     def handle_data(self, data: str) -> None:
         if self._suppress:
@@ -5142,12 +5226,21 @@ def _is_alert_block_open(line: str) -> bool:
         or _qiita_note_kind(line) is not None
         or _zenn_message_kind(line) is not None
         or _details_open_summary(line) is not None
+        or _cards_open_label(line) is not None
     )
 
 
 def _details_open_summary(line: str) -> str | None:
     """Return the summary text if ``line`` opens a ``:::details`` block."""
     match = _DETAILS_OPEN_RE.match(line)
+    if not match:
+        return None
+    return (match.group(1) or "").strip()
+
+
+def _cards_open_label(line: str) -> str | None:
+    """Return the label text (possibly empty) if ``line`` opens a ``:::cards`` row."""
+    match = _CARDS_OPEN_RE.match(line)
     if not match:
         return None
     return (match.group(1) or "").strip()
@@ -5237,26 +5330,28 @@ def _footnotes_section_html(
     return "\n".join(items)
 
 
-def _consume_details(
+def _container_bodies_html(
     lines: list[str],
     start: int,
-    summary: str,
     render_inline,
     renderers: Mapping[str, Callable[[str], str]],
-) -> tuple[str, int]:
-    """Render paragraphs and fenced code; only an unfenced ::: closes details.
+    *,
+    split: bool = False,
+) -> tuple[list[list[str]], int]:
+    """The body of the ``:::`` container opened at ``start``, as HTML pieces, and the index after it.
 
-    Inner headings/lists/nested details retain the existing paragraph contract.
-    Code rendering and fence recognition reuse the main renderer and scanner.
+    Paragraphs and fenced code; only an unfenced ``:::`` closes the container. Inner headings/lists/nested
+    containers retain the existing paragraph contract. Code rendering and fence recognition reuse the main
+    renderer and scanner. One body, or with ``split`` (``:::cards``) one per run between unfenced ``---`` lines.
     """
     i = start + 1
-    parts = ["<details>", f"<summary>{render_inline(summary)}</summary>"]
+    bodies: list[list[str]] = [[]]
     paragraph: list[str] = []
 
     def flush_paragraph() -> None:
         if paragraph:
             text = " ".join(line.strip() for line in paragraph)
-            parts.append(f"<p>{render_inline(text)}</p>")
+            bodies[-1].append(f"<p>{render_inline(text)}</p>")
             paragraph.clear()
 
     while i < len(lines):
@@ -5276,16 +5371,56 @@ def _consume_details(
                 if closed:
                     break
             # Only a fenced segment is delegated, never the prose/container.
-            parts.append(markdown_to_html("\n".join(code_lines), fence_renderers=renderers).removesuffix("\n"))
+            bodies[-1].append(markdown_to_html("\n".join(code_lines), fence_renderers=renderers).removesuffix("\n"))
             continue
-        if not line.strip():
+        if split and _CARDS_SPLIT_RE.match(line):
+            flush_paragraph()
+            bodies.append([])
+        elif not line.strip():
             flush_paragraph()
         else:
             paragraph.append(line)
         i += 1
 
     flush_paragraph()
-    parts.append("</details>")
+    return bodies, i
+
+
+def _consume_details(
+    lines: list[str],
+    start: int,
+    summary: str,
+    render_inline,
+    renderers: Mapping[str, Callable[[str], str]],
+) -> tuple[str, int]:
+    """``:::details`` as ``<details><summary>``: the body contract of :func:`_container_bodies_html`."""
+    bodies, i = _container_bodies_html(lines, start, render_inline, renderers)
+    parts = ["<details>", f"<summary>{render_inline(summary)}</summary>", *bodies[0], "</details>"]
+    return "\n".join(parts), i
+
+
+def _consume_cards(
+    lines: list[str],
+    start: int,
+    label: str,
+    render_inline,
+    renderers: Mapping[str, Callable[[str], str]],
+) -> tuple[str, int]:
+    """``:::cards`` as one sideways row: a card per run between unfenced ``---`` lines, empty runs dropped.
+
+    Each card says its place (``▦ n / N``) when there is more than one; a row without cards renders nothing.
+    """
+    bodies, i = _container_bodies_html(lines, start, render_inline, renderers, split=True)
+    shown = [body for body in bodies if body]
+    if not shown:
+        return "", i
+    name = html_module.escape(label or _CARDS_DEFAULT_LABEL, quote=True)
+    parts = [f'<div class="markdown-cards" role="group" aria-label="{name}" tabindex="0">']
+    for number, body in enumerate(shown, 1):
+        place = f"{number} / {len(shown)}"
+        count = [f'<p class="markdown-card-count">▦ {place}</p>'] if len(shown) > 1 else []
+        parts.append(f'<section class="markdown-card" aria-label="{place}">' + "\n".join([*body, *count]) + "</section>")
+    parts.append("</div>")
     return "\n".join(parts), i
 
 
@@ -6283,6 +6418,14 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             out.append(html)
             continue
 
+        cards_label = _cards_open_label(line)
+        if cards_label is not None:
+            close_list()
+            html, i = _consume_cards(lines, i, cards_label, render_inline, renderers)
+            if html:
+                out.append(html)
+            continue
+
         if _unquote_blockquote_line(line) is not None:
             close_list()
             html, i = _consume_blockquote(lines, i, render_inline)
@@ -6560,6 +6703,42 @@ _ALERT_STYLESHEET = """\
 .markdown-alert[data-alert-flavor="zenn"] { background: #fff8f0; }
 """
 
+_CARDS_STYLESHEET = """\
+.markdown-cards {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: 8px;
+  padding: 8px 8px 16px;
+  margin: 16px 0;
+}
+.markdown-cards:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.markdown-card {
+  flex: 0 0 min(88%, 48rem);
+  min-width: 0;
+  box-sizing: border-box;
+  scroll-snap-align: center;
+  max-block-size: min(72vh, 640px);
+  overflow-y: auto;
+  padding: 16px;
+  border: 1px solid var(--md-card-border, #8c959f);
+  border: 1px solid var(--md-card-border, color-mix(in srgb, currentColor 32%, transparent));
+  border-radius: 8px;
+  background: var(--md-card-background, transparent);
+}
+.markdown-card:only-child { flex-basis: 100%; }
+.markdown-card > :first-child { margin-top: 0; }
+.markdown-card pre { max-width: 100%; overflow-x: auto; }
+.markdown-card-count { margin: 8px 0 0; text-align: center; font-size: .875em; opacity: .8; }
+@media print {
+  .markdown-cards { display: block; overflow: visible; }
+  .markdown-card { max-block-size: none; overflow: visible; break-inside: avoid; margin: 0 0 16px; }
+}
+"""
+
 _DEFAULT_STYLESHEET_REST = """\
 table { border-collapse: collapse; margin: 1em 0; }
 th, td { border: 1px solid #d0d7de; padding: 0.4em 0.8em; }
@@ -6680,10 +6859,26 @@ def span_stylesheet() -> str:
     return _SPAN_STYLESHEET
 
 
+def cards_stylesheet() -> str:
+    """Return compact CSS for the ``:::cards`` row of ``markdown_to_html`` (``.markdown-cards`` / ``.markdown-card``).
+
+    One card shows and the next peeks at the edge (a card is 88% of the row, at most 48rem); the row scrolls
+    sideways and snaps to a card (CSS scroll-snap, no script), by swipe, wheel, or arrow keys once focused.
+    A card is at most ``min(72vh, 640px)`` tall and scrolls inside itself, so the page stays about one card
+    high; print shows every card in full. The border follows the text color, so it reads on light and dark
+    pages; ``--md-card-border`` and ``--md-card-background`` override it. Pixel sizes are multiples of 8.
+    No external URLs. Part of :func:`default_stylesheet`; embed it alone when the HTML has
+    ``class="markdown-cards"``::
+
+        <style>{cards_stylesheet()}</style>
+    """
+    return _CARDS_STYLESHEET
+
+
 def default_stylesheet() -> str:
     """Return compact CSS for ``markdown_to_html`` output, including alerts.
 
-    Includes :func:`alert_stylesheet` plus defaults for tables, blockquotes,
+    Includes :func:`alert_stylesheet` and :func:`cards_stylesheet` plus defaults for tables, blockquotes,
     fenced/inline code, headings, strikethrough (``del``), task-list
     checkboxes, ``details``/``summary``, and ``.footnotes``. Stdlib string
     only; no external URLs.
@@ -6691,7 +6886,7 @@ def default_stylesheet() -> str:
 
         html = "<style>" + default_stylesheet() + "</style>\\n" + markdown_to_html(src)
     """
-    return _ALERT_STYLESHEET + _DEFAULT_STYLESHEET_REST
+    return _ALERT_STYLESHEET + _CARDS_STYLESHEET + _DEFAULT_STYLESHEET_REST
 
 
 def is_probably_url(value: str) -> bool:
@@ -7022,7 +7217,7 @@ def _lite_blocks(content: str) -> list[tuple[Any, ...]]:
             blocks.append(("heading", len(heading_match.group(1)), heading_match.group(2).strip().rstrip("#").strip()))
             list_indents = []
         elif _HR_RE.match(line) and not list_match:
-            blocks.append(("hr",))
+            blocks.append(("hr", line))
         elif list_match:
             indent = len(list_match.group(1))
             while list_indents and list_indents[-1] > indent:
@@ -7570,7 +7765,9 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
     ids stay literal, unused definitions are dropped) and the notes
     are collected at the end. ``:::details`` containers become a
     ``▸ summary`` line with the body indented (the HTML side keeps the
-    standard ``<details>``/``<summary>``). Inline/display math
+    standard ``<details>``/``<summary>``). ``:::cards`` rows become a
+    ``▦ label（N）`` line, then every card under ``── n / N ──`` with its
+    body indented (the HTML side shows one card and scrolls sideways). Inline/display math
     (``$...$``, ``$$...$$``, ``\\(...\\)``) and ``latex``/``mathml``
     fences get a plain-text approximation (TeX symbols, ``(a)/(b)``
     fractions, ``√(...)``).
@@ -7622,7 +7819,7 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
 
 
 def _terminal_block_source(block: tuple[Any, ...]) -> str:
-    """Rebuild lite-block Markdown source (for :::details recursion)."""
+    """Rebuild lite-block Markdown source (for :::details / :::cards recursion)."""
     kind = block[0]
     if kind == "blank":
         return ""
@@ -7635,8 +7832,6 @@ def _terminal_block_source(block: tuple[Any, ...]) -> str:
         return "  " * block[2] + marker + block[3]
     if kind == "quote":
         return "> " + block[1]
-    if kind == "hr":
-        return "---"
     return block[1]
 
 
@@ -7720,6 +7915,27 @@ def _terminal_render(
             out.append(_terminal_sgr(f"▸ {label}", "1", color))
             body = _terminal_render("\n".join(inner), color, width, renderers, footnotes)
             out.extend("  " + line if line else "" for line in body)
+        elif kind == "para" and _cards_open_label(block[1]) is not None:
+            label = _terminal_inline(_lite_inline(_cards_open_label(block[1]) or ""), color, footnotes)
+            decks: list[list[str]] = [[]]
+            index += 1
+            while index < len(blocks):
+                if blocks[index][0] == "para" and _COLON_CONTAINER_CLOSE_RE.match(blocks[index][1]):
+                    break
+                if blocks[index][0] == "hr" and _CARDS_SPLIT_RE.match(blocks[index][1]):
+                    decks.append([])
+                else:
+                    decks[-1].append(_terminal_block_source(blocks[index]))
+                index += 1
+            shown = [deck for deck in decks if "".join(deck).strip()]
+            if shown:
+                out.append(_terminal_sgr(f"▦ {label}（{len(shown)}）" if label else f"▦（{len(shown)}）", "1", color))
+            for number, deck in enumerate(shown, 1):
+                if number > 1:
+                    out.append("")
+                out.append(_terminal_sgr(f"── {number} / {len(shown)} ──", "2", color))
+                body = _terminal_render("\n".join(deck), color, width, renderers, footnotes)
+                out.extend("  " + line if line else "" for line in body)
         else:
             lines = [block[1]]
             while index + 1 < len(blocks) and blocks[index + 1][0] == "para":

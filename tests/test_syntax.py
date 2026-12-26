@@ -641,6 +641,173 @@ def test_unclosed_code_fence_keeps_colon_closer_as_code_until_eof():
     assert '<pre><code>a\n:::\n</code></pre>\n</details>' in result
 
 
+# ═══ · cards ═════════════════════════════════════════════════════════════════════════════════════════════
+
+CARDS_SOURCE = (
+    ":::cards 見本\n"
+    "1枚目の**文**。\n"
+    "\n"
+    "```toon\n"
+    "a: 1\n"
+    "---\n"
+    ":::\n"
+    "```\n"
+    "---\n"
+    "2枚目の文。\n"
+    "  -----  \n"
+    "3枚目。\n"
+    ":::\n"
+    "\n"
+    "後の段落。\n"
+)
+
+
+def _cards_html(source: str = CARDS_SOURCE, **options) -> str:
+    return md.markdown_to_html(source, **options)
+
+
+def test_cards_html_structure_and_counts() -> None:
+    assert _cards_html() == (
+        '<div class="markdown-cards" role="group" aria-label="見本" tabindex="0">\n'
+        '<section class="markdown-card" aria-label="1 / 3"><p>1枚目の<strong>文</strong>。</p>\n'
+        '<pre><code class="language-toon">a: 1\n---\n:::\n</code></pre>\n'
+        '<p class="markdown-card-count">▦ 1 / 3</p></section>\n'
+        '<section class="markdown-card" aria-label="2 / 3"><p>2枚目の文。</p>\n'
+        '<p class="markdown-card-count">▦ 2 / 3</p></section>\n'
+        '<section class="markdown-card" aria-label="3 / 3"><p>3枚目。</p>\n'
+        '<p class="markdown-card-count">▦ 3 / 3</p></section>\n'
+        "</div>\n"
+        "<p>後の段落。</p>\n"  # the block after the row is not swallowed
+    )
+
+
+def test_cards_separator_inside_a_fence_does_not_split_and_other_rules_stay_text() -> None:
+    html = _cards_html(":::cards\n~~~\n---\n~~~\n***\n___\n- - -\n:::\n")
+    assert html.count("<section") == 1 and "markdown-card-count" not in html
+    assert "<pre><code>---\n</code></pre>" in html
+
+
+def test_cards_empty_cards_are_dropped_and_an_empty_row_renders_nothing() -> None:
+    html = _cards_html(":::cards\n---\n\n---\na\n---\n---\n\nb\n\n---\n:::\n")
+    assert html.count("<section") == 2 and "▦ 1 / 2" in html and "▦ 2 / 2" in html
+    for empty in (":::cards\n:::\n", ":::cards 空\n---\n\n---\n:::\n"):
+        assert _cards_html(empty + "\nafter\n") == "<p>after</p>\n"
+        assert md.markdown_to_terminal(empty + "\nafter\n", color=False).strip() == "after"
+    assert _cards_html("before\n:::cards\na\n").startswith("<p>before</p>\n<div ")  # interrupts a paragraph; unclosed runs to the end
+
+
+def test_cards_single_card_keeps_the_markup_without_a_count() -> None:
+    assert _cards_html(":::cards\nonly\n:::\n") == (
+        '<div class="markdown-cards" role="group" aria-label="カード" tabindex="0">\n'
+        '<section class="markdown-card" aria-label="1 / 1"><p>only</p></section>\n'
+        "</div>\n"
+    )
+
+
+def test_cards_label_is_escaped_and_many_cards_all_render() -> None:
+    html = _cards_html(':::cards <b a="1">&\nx\n:::\n')
+    assert 'aria-label="&lt;b a=&quot;1&quot;&gt;&amp;"' in html and "<b " not in html
+    many = _cards_html(md.cards([f"c{n}" for n in range(30)]))
+    assert many.count("<section") == 30 and "▦ 30 / 30" in many
+
+
+def test_cards_apply_the_callers_fence_renderer_inside_a_card() -> None:
+    calls: list[str] = []
+
+    def draw(body: str) -> str:
+        calls.append(body)
+        return "<figure>図</figure>"
+
+    html = _cards_html(fence_renderers={"toon": draw})
+    assert calls == ["a: 1\n---\n:::"]
+    assert '<p>1枚目の<strong>文</strong>。</p>\n<figure>図</figure>\n<p class="markdown-card-count">▦ 1 / 3</p>' in html
+    terminal = md.markdown_to_terminal(CARDS_SOURCE, color=False, fence_renderers={"toon": lambda body: "図: " + body.split("\n")[0]})
+    assert "  図: a: 1" in terminal.splitlines()
+
+
+def test_cards_render_no_headings_inside_and_keep_later_headings() -> None:
+    source = ":::cards\n## inside\n---\n## also inside\n:::\n\n## outside\n"
+    html = md.markdown_to_html(source, heading_ids=True)
+    assert "<h2" not in html.split("</div>")[0] and '<h2 id="outside">outside</h2>' in html
+    assert "inside" not in md.table_of_contents(source) and "outside" in md.table_of_contents(source)
+
+
+def test_cards_stylesheet_is_its_own_sheet_and_the_class_marks_its_use() -> None:
+    css = md.cards_stylesheet()
+    assert "cards" in md.__all__ and "cards_stylesheet" in md.__all__
+    for rule in (".markdown-cards {", "scroll-snap-type: x mandatory", "flex: 0 0 min(88%, 48rem)", "scroll-snap-align: center",
+                 "max-block-size: min(72vh, 640px)", ".markdown-card:only-child { flex-basis: 100%; }", ".markdown-card-count {",
+                 "@media print", ":focus-visible"):
+        assert rule in css, rule
+    assert css in md.default_stylesheet() and css not in md.alert_stylesheet() and css not in md.span_stylesheet()
+    assert css.count("{") == css.count("}") and "url(" not in css and "http" not in css
+    assert all(int(px) % 8 == 0 for px in re.findall(r"(\d+)px", css) if int(px) > 2)  # 1px border, 2px outline
+    # A caller brings the sheet only for a fragment that has the row: this class is the mark.
+    assert 'class="markdown-cards"' in _cards_html()
+    assert "markdown-card" not in md.markdown_to_html(":::details S\nbody\n:::\n\n---\n\ntext\n")
+
+
+def test_cards_terminal_projection() -> None:
+    assert md.markdown_to_terminal(CARDS_SOURCE, color=False) == (
+        "▦ 見本（3）\n"
+        "── 1 / 3 ──\n"
+        "  1枚目の文。\n"
+        "\n"
+        "  ┌─ toon\n"
+        "  │ a: 1\n"
+        "  │ ---\n"
+        "  │ :::\n"
+        "  └─\n"
+        "\n"
+        "── 2 / 3 ──\n"
+        "  2枚目の文。\n"
+        "\n"
+        "── 3 / 3 ──\n"
+        "  3枚目。\n"
+        "\n"
+        "後の段落。\n"
+    )
+    assert md.markdown_to_terminal(":::cards\na\n:::\n", color=False) == "▦（1）\n── 1 / 1 ──\n  a\n"
+    colored = md.markdown_to_terminal(CARDS_SOURCE)
+    assert "\x1b[1m▦ 見本（3）\x1b[0m" in colored and "\x1b[2m── 2 / 3 ──\x1b[0m" in colored
+
+
+def test_cards_round_trip_through_html() -> None:
+    html = _cards_html()
+    back = md.html_to_markdown(html)
+    assert back == ":::cards 見本\n1枚目の**文**。\n\n```\na: 1\n---\n:::\n```\n---\n2枚目の文。\n---\n3枚目。\n:::\n\n後の段落。\n"
+    assert md.dom_to_markdown(md.parse_html_dom(html)) == back
+    again = _cards_html(back)
+    assert again.count("<section") == 3 and "▦ 3 / 3" in again and "<p>後の段落。</p>" in again
+    assert md.html_to_markdown(again) == back  # stable from the second pass on (a fence loses only its language, as everywhere)
+    assert md.html_to_markdown(_cards_html(":::cards\nonly\n:::\n")) == ":::cards\nonly\n:::\n"  # the default name is not a label
+    # A row inside a table cell stays flat, like <details>; an unrelated div/section is untouched.
+    assert ":::cards" not in md.html_to_markdown(f"<table><tr><td>{html}</td></tr></table>")
+    assert md.html_to_markdown('<div class="x"><section><p>a</p></section></div>') == "a\n"
+    assert md.dom_to_html(md.parse_html_dom('<div class="x" aria-label="y"><p>a</p></div>')) == "<p>a</p>"
+    blocks = md.markdown_to_blocks(":::cards L\na **b**\n---\nc\n:::\n\nafter\n")
+    assert [block["text"] for block in blocks] == [":::cards L", "a b", "---", "c", ":::", "after"]
+    assert _cards_html(md.blocks_to_markdown(blocks)).count("<section") == 2
+
+
+def test_cards_generator_shape() -> None:
+    assert md.cards(["a", "b\n"], "見本") == ":::cards 見本\na\n---\nb\n:::\n"
+    assert md.cards(["a", "", " \n", "b"]) == ":::cards\na\n---\nb\n:::\n"
+    assert md.cards([], "L\nM") == ":::cards L M\n:::\n"
+    assert _cards_html(md.cards(["one", "```toon\nx\n```"], "L")).count("<section") == 2
+
+
+def test_details_output_is_unchanged_by_the_shared_container_body() -> None:
+    source = ":::details 見本 **b**\n本文 *i*\n続き\n\n```toon\na: 1\n```\n\n---\n\n後\n:::\n\n次\n"
+    assert md.markdown_to_html(source) == (  # pinned before :::cards shared its body code; --- stays paragraph-level text
+        '<details>\n<summary>見本 <strong>b</strong></summary>\n<p>本文 <em>i</em> 続き</p>\n'
+        '<pre><code class="language-toon">a: 1\n</code></pre>\n<p>---</p>\n<p>後</p>\n</details>\n<p>次</p>\n'
+    )
+    assert md.markdown_to_terminal(source, color=False) == (
+        "▸ 見本 b\n  本文 i\n  続き\n\n  ┌─ toon\n  │ a: 1\n  └─\n\n  " + "─" * 80 + "\n\n  後\n\n次\n"
+    )
+
+
 # ═══ · emphasis ══════════════════════════════════════════════════════════════════════════════════════════
 
 
