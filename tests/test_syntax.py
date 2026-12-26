@@ -735,8 +735,9 @@ def test_cards_render_no_headings_inside_and_keep_later_headings() -> None:
 def test_cards_stylesheet_is_its_own_sheet_and_the_class_marks_its_use() -> None:
     css = md.cards_stylesheet()
     assert "cards" in md.__all__ and "cards_stylesheet" in md.__all__
-    for rule in (".markdown-cards {", "scroll-snap-type: x mandatory", "flex: 0 0 min(88%, 48rem)", "scroll-snap-align: center",
-                 "max-block-size: min(72vh, 640px)", ".markdown-card:only-child { flex-basis: 100%; }", ".markdown-card-count {",
+    for rule in (".markdown-cards {", "scroll-snap-type: x mandatory", "flex: 0 0 88%", "scroll-snap-align: center",
+                 "max-block-size: min(72vh, 640px)", ".markdown-cards::scroll-button(inline-end) { content: \"▶\" / \"次のカード\"; }", ".markdown-card::scroll-marker:target-current {",
+                 ".markdown-card:only-child { flex-basis: 100%; }", ".markdown-card-count {",
                  "@media print", ":focus-visible"):
         assert rule in css, rule
     assert css in md.default_stylesheet() and css not in md.alert_stylesheet() and css not in md.span_stylesheet()

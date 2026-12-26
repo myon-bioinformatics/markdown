@@ -6750,7 +6750,7 @@ _CARDS_STYLESHEET = """\
 }
 .markdown-cards:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .markdown-card {
-  flex: 0 0 min(88%, 48rem);
+  flex: 0 0 88%;
   min-width: 0;
   box-sizing: border-box;
   scroll-snap-align: center;
@@ -6766,8 +6766,37 @@ _CARDS_STYLESHEET = """\
 .markdown-card > :first-child { margin-top: 0; }
 .markdown-card pre { max-width: 100%; overflow-x: auto; }
 .markdown-card-count { margin: 8px 0 0; text-align: center; font-size: .875em; opacity: .8; }
+.markdown-cards { scroll-marker-group: after; }
+.markdown-cards:has(> .markdown-card:only-child) { scroll-marker-group: none; }
+.markdown-cards::scroll-button(inline-start) { content: "◀" / "前のカード"; }
+.markdown-cards::scroll-button(inline-end) { content: "▶" / "次のカード"; }
+.markdown-cards::scroll-button(*) {
+  inline-size: 40px;
+  block-size: 40px;
+  margin: 0 8px 8px 0;
+  border: 1px solid var(--md-card-border, currentColor);
+  border-radius: 8px;
+  background: var(--md-card-background, transparent);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.markdown-cards::scroll-button(*):disabled { opacity: .32; cursor: default; }
+.markdown-cards::scroll-button(*):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.markdown-cards:has(> .markdown-card:only-child)::scroll-button(*) { display: none; }
+.markdown-cards::scroll-marker-group { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 0 8px; }
+.markdown-card::scroll-marker {
+  content: "";
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: inherit;
+}
+.markdown-card::scroll-marker:target-current { background: currentColor; }
 @media print {
-  .markdown-cards { display: block; overflow: visible; }
+  .markdown-cards { display: block; overflow: visible; scroll-marker-group: none; }
+  .markdown-cards::scroll-button(*) { display: none; }
   .markdown-card { max-block-size: none; overflow: visible; break-inside: avoid; margin: 0 0 16px; }
 }
 """
@@ -6895,8 +6924,11 @@ def span_stylesheet() -> str:
 def cards_stylesheet() -> str:
     """Return compact CSS for the ``:::cards`` row of ``markdown_to_html`` (``.markdown-cards`` / ``.markdown-card``).
 
-    One card shows and the next peeks at the edge (a card is 88% of the row, at most 48rem); the row scrolls
+    One card shows and the next peeks at the edge (a card is 88% of the row, so one press of ▶ moves one card); the row scrolls
     sideways and snaps to a card (CSS scroll-snap, no script), by swipe, wheel, or arrow keys once focused.
+    Where the browser draws CSS scroll buttons and markers (``::scroll-button``, ``::scroll-marker``), the row
+    also gets ◀ ▶ buttons and one dot per card, still with no script; other browsers skip those rules and
+    keep the swipe, wheel and keys.
     A card is at most ``min(72vh, 640px)`` tall and scrolls inside itself, so the page stays about one card
     high; print shows every card in full. The border follows the text color, so it reads on light and dark
     pages; ``--md-card-border`` and ``--md-card-background`` override it. Pixel sizes are multiples of 8.
