@@ -7413,10 +7413,14 @@ def markdown_to_man(
 # Semantics stay in the Markdown/TOON source; this is one renderer next
 # to markdown_to_html (rich HTML <-> rich terminal).
 
-_TERMINAL_HEADING_SGR = ("1;36", "1;34", "1", "1", "2", "2")
+# Colours read on a black and on a white terminal alike. The plain cyan, green
+# and yellow (36, 32, 33) fade on white and blue (34) on black, so those four
+# are fixed 256-colour shades of middle lightness; magenta (35), red (31),
+# bold, underline and dim read on both as they are.
+_TERMINAL_HEADING_SGR = ("1;38;5;30", "1;38;5;63", "1", "1", "2", "2")
 _TERMINAL_ALERT_SGR = {
-    "NOTE": "34", "TIP": "32", "IMPORTANT": "35",
-    "WARNING": "33", "CAUTION": "31",
+    "NOTE": "38;5;63", "TIP": "38;5;29", "IMPORTANT": "35",
+    "WARNING": "38;5;130", "CAUTION": "31",
 }
 
 
@@ -7493,7 +7497,7 @@ def _terminal_inline(
         if kind == "text":
             parts.append(_terminal_text(token[1], footnotes))
         elif kind == "code":
-            parts.append(_terminal_sgr(_terminal_clean(token[1]), "33", color))
+            parts.append(_terminal_sgr(_terminal_clean(token[1]), _TERMINAL_ALERT_SGR["WARNING"], color))
         elif kind == "bold":
             parts.append(_terminal_sgr(_terminal_inline(token[1], color, footnotes), "1", color))
         elif kind == "italic":
@@ -7504,7 +7508,7 @@ def _terminal_inline(
             label = _terminal_inline(token[1], color, footnotes)
             url = _terminal_clean(token[2])
             if color:
-                label = f"\x1b]8;;{url}\x1b\\{_terminal_sgr(label, '4;34', True)}\x1b]8;;\x1b\\"
+                label = f"\x1b]8;;{url}\x1b\\{_terminal_sgr(label, '4;' + _TERMINAL_ALERT_SGR['NOTE'], True)}\x1b]8;;\x1b\\"
             parts.append(label if _lite_plain(token[1]) == token[2] else f"{label} <{url}>")
         elif kind == "image":
             alt = _terminal_clean(token[1])
@@ -7556,7 +7560,8 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
     """Render the Markdown lite subset for a rich terminal (one-way).
 
     The terminal counterpart of ``markdown_to_html``: headings get ANSI
-    colour/weight (H1/H2 also a rule line), bold/italic/strike/code map
+    colour/weight (H1/H2 also a rule line; every colour reads on a
+    black and on a white terminal), bold/italic/strike/code map
     to SGR attributes, links become OSC 8 hyperlinks (label plus
     ``<url>`` when they differ), task items become ☐/☑, quotes get a
     ``│`` bar, GitHub alerts (``> [!NOTE]`` etc.) get a coloured label,
@@ -7701,7 +7706,7 @@ def _terminal_render(
             alert = re.match(r"^\[!([A-Za-z]+)\][+-]?[ \t]*(.*)$", block[1].strip())
             if alert:
                 label = alert.group(2).strip() or alert.group(1).title()
-                sgr = _TERMINAL_ALERT_SGR.get(alert.group(1).upper(), "34")
+                sgr = _TERMINAL_ALERT_SGR.get(alert.group(1).upper(), _TERMINAL_ALERT_SGR["NOTE"])
                 out.append(_terminal_sgr(f"▎ {label}", f"1;{sgr}", color))
             else:
                 out.append("│ " + _terminal_inline(_lite_inline(block[1]), color, footnotes))

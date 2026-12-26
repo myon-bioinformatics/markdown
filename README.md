@@ -380,8 +380,8 @@ states its contract.
   `email_to_markdown` / `markdown_to_email` (header injection is rejected), and
   the one-way `markdown_to_man` (troff requests cannot be injected from text or
   `.TH` fields), and `markdown_to_terminal` — the rich-terminal counterpart of
-  `markdown_to_html` (ANSI SGR, OSC 8 links, box-drawing tables aligned by
-  display width; source text cannot inject escapes; `color=False` for pipes).
+  `markdown_to_html` (ANSI SGR whose colours read on a black and on a white terminal, OSC 8 links,
+  box-drawing tables aligned by display width; source text cannot inject escapes; `color=False` for pipes).
   Same source, two renderers: semantics in the Markdown/TOON, presentation in
   the renderer. Figures are drawn by their owners through `fence_renderers`,
   the same hook as `markdown_to_html`: pass, for example, ascii_artist's

@@ -6,6 +6,7 @@ import csv
 import datetime
 import io
 import json
+import re
 import types
 from pathlib import Path
 
@@ -1386,10 +1387,32 @@ def test_markdown_to_plain_text_drops_markers_and_keeps_code() -> None:
 
 def test_markdown_to_terminal_color_and_osc8() -> None:
     out = md.markdown_to_terminal(TERMINAL_SOURCE)
-    assert "\x1b[1;36mTitle\x1b[0m" in out
+    assert "\x1b[1;38;5;30mTitle\x1b[0m" in out
     assert "\x1b[1mbold\x1b[0m" in out
     assert "\x1b]8;;https://example.com\x1b\\" in out
-    assert "\x1b[1;33m▎ Warning\x1b[0m" in out
+    assert "\x1b[1;38;5;130m▎ Warning\x1b[0m" in out
+
+
+def test_markdown_to_terminal_colours_read_on_a_black_and_on_a_white_terminal() -> None:
+    source = ("# One\n\n## Two\n\n`code` [site](https://example.com) **b**\n\n"
+              + "\n\n".join(f"> [!{kind}]\n> x" for kind in ("NOTE", "TIP", "IMPORTANT", "WARNING", "CAUTION", "OTHER")))
+    styles = {code for code in re.findall(r"\x1b\[([0-9;]+)m", md.markdown_to_terminal(source)) if code != "0"}
+    assert len(styles) == 10
+
+    def luminance(rgb: tuple[int, int, int]) -> float:
+        linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in (c / 255 for c in rgb)]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    steps = (0, 95, 135, 175, 215, 255)
+    for style in styles:
+        fixed = re.search(r"38;5;(\d+)", style)
+        if fixed is None:                 # weight, underline, dim, and the two plain colours that read on both grounds
+            assert set(style.split(";")) <= {"1", "2", "4", "31", "35"}, style
+            continue
+        cube = int(fixed.group(1)) - 16   # the fixed 6x6x6 cube, which a terminal's own 16 colours leave alone
+        shade = luminance((steps[cube // 36], steps[cube // 6 % 6], steps[cube % 6]))
+        # 4.58:1 is the most one colour can have on black and white at once
+        assert min(1.05 / (shade + 0.05), (shade + 0.05) / 0.05) >= 4.3, style
 
 
 def test_markdown_to_terminal_never_emits_injected_escapes() -> None:
