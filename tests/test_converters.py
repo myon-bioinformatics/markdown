@@ -1503,7 +1503,7 @@ def test_markdown_to_terminal_details() -> None:
     assert ":::" not in out
 
 
-def test_markdown_to_terminal_math_approximation() -> None:
+def test_markdown_to_terminal_hands_formulas_to_the_renderer_and_keeps_them_as_written_without_one() -> None:
     source = (
         "式 $\\beta_1 = E - V$ と価格 $5 と $10。\n"
         "\n"
@@ -1513,10 +1513,14 @@ def test_markdown_to_terminal_math_approximation() -> None:
         "\\alpha \\times \\beta\n"
         "```\n"
     )
-    out = md.markdown_to_terminal(source, color=False)
-    assert "式 β_1 = E - V と価格 $5 と $10。" in out
-    assert "    x = (-b ± √(b^2 - 4ac))/(2a)" in out
-    assert "    α × β" in out
+    out = md.markdown_to_terminal(source, color=False)   # no renderer: this module has no symbol table, the text stays
+    assert "式 $\\beta_1 = E - V$ と価格 $5 と $10。" in out
+    assert "    x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}" in out
+    assert "    \\alpha \\times \\beta" in out
+    seen = []
+    out = md.markdown_to_terminal(source, color=False, inline_math=lambda text: seen.append(text) or "⟦%d⟧" % len(seen))
+    assert seen == ["\\beta_1 = E - V", "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}", "\\alpha \\times \\beta"]
+    assert "式 ⟦1⟧ と価格 $5 と $10。" in out and "    ⟦2⟧" in out and "    ⟦3⟧" in out
 
 
 # ═══ · table data conversion ═════════════════════════════════════════════════════════════════════════════
