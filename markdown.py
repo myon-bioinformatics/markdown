@@ -5674,6 +5674,25 @@ def _image_figure_html(para: list[str]) -> str | None:
         return None
     return f"<figure>{image}<figcaption>{_escape_html_text(match.group(3))}</figcaption></figure>"
 _RUBY: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_ruby", default=False)
+# ∑ inline_math: the caller's renderer for a formula inside a sentence, or None (the source stays as written).
+_INLINE_MATH: contextvars.ContextVar[Callable[[str], str | None] | None] = contextvars.ContextVar("markdown_inline_math", default=None)
+# $...$ on one line: nothing but the formula between the signs, no space just inside them, and no digit right after the
+# closing one ("$5 and $10" is two prices). \(...\) is the same formula with explicit ends.
+_INLINE_MATH_RE = re.compile(r"(?<![\\$\w])\$(?!\s)([^$\n]+?)(?<!\s)\$(?![\d$])|\\\((.+?)\\\)")
+
+
+def _inline_math(match: re.Match[str], renderer: Callable[[str], str | None]) -> str | None:
+    """The renderer's drawing of one formula, or None where it has none (it returned None or refused with ValueError)."""
+    body = match.group(1) if match.group(1) is not None else match.group(2)
+    if "\x00" in body:   # a code span or link inside the signs: not one formula
+        return None
+    try:
+        drawn = renderer(body)
+    except ValueError:
+        return None
+    if drawn is not None and not isinstance(drawn, str):
+        raise TypeError("inline_math must return text or None")
+    return drawn
 # {base|reading}: both non-empty, no space at either end; {: …}, {#…} and {.…} are attribute lists, never ruby.
 _RUBY_RE = re.compile(r"\{(?![:#.\s])([^{}|\n\x00]*[^{}|\s\x00])\|(?!\s)([^{}|\n\x00]*[^{}|\s\x00])\}")
 _DEFINITION_RE = re.compile(r"^:[ \t]+(\S.*)$")
@@ -5686,7 +5705,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
                      definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False, ruby: bool = False,
                      captions: bool = False, caption_labels: Mapping[str, str] | None = None,
-                     link_label_escapes: bool = False) -> str:
+                     link_label_escapes: bool = False,
+                     inline_math: Callable[[str], str | None] | None = None) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5780,6 +5800,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       written inside a table cell. Heading ids and ``table_of_contents()``
       still slug the raw heading text, so they agree. The option also applies
       inside alert bodies and to the Markdown runs of ``raw_html=True``.
+    - ``inline_math=renderer``: a formula written inside a sentence,
+      ``$...$`` on one line or ``\\(...\\)``, is handed to the caller's renderer
+      and its return value is inserted as trusted HTML (the same contract as
+      ``fence_renderers``: the owner of formulas draws them, not this module).
+      The signs hold nothing but the formula, with no space just inside them
+      and no digit right after the closing one, so ``$5 and $10`` are prices.
+      Where the renderer returns ``None`` or refuses with ``ValueError`` the
+      source stays as written. Code spans, links and images are untouched.
+      Without the option ``$`` is ordinary text, as before.
     - ``captions=True``: numbered captions. A ``Table: text`` line right after a
       pipe table (no blank line) becomes its ``<caption>表1　text</caption>``;
       a ``Figure: text`` line right after a block of exactly one inline image
@@ -5921,6 +5950,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         raise ValueError("heading_ids cannot be combined with attr_list")
     if caption_labels is not None and not captions:
         raise ValueError("caption_labels requires captions=True")
+    if inline_math is not None and not callable(inline_math):
+        raise ValueError("inline_math requires a callable renderer")
     # One setting per option for the whole document: alert bodies and the Markdown runs between raw HTML blocks
     # render again under the same settings.
     settings: list[tuple[contextvars.ContextVar, Any]] = [
@@ -5928,6 +5959,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                                     (_IMAGE_FIGURES, image_figures), (_INLINE_MARKS, inline_marks),
                                     (_BRACKETED_SPANS, bracketed_spans), (_TABLE_ALIGNMENT, table_alignment),
                                     (_DEFINITION_LISTS, definition_lists)) if on]
+    if inline_math is not None:
+        settings.append((_INLINE_MATH, inline_math))
     if captions:
         labels = dict(_CAPTION_LABELS)
         for kind, label in dict(caption_labels or {}).items():
@@ -6019,6 +6052,12 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             text,
         )
         text = _FOOTNOTE_REF_RE.sub(replace_footnote, text)
+        math = _INLINE_MATH.get()
+        if math is not None:   # ∑ after code spans, links and images are set aside: a $ inside them is theirs
+            def draw(match: re.Match[str]) -> str:
+                drawn = _inline_math(match, math)
+                return match.group(0) if drawn is None else stash(drawn)
+            text = _INLINE_MATH_RE.sub(draw, text)
         if _RUBY.get():
             text = _RUBY_RE.sub(lambda m: stash(f"<ruby>{_escape_html_text(m.group(1))}<rt>{_escape_html_text(m.group(2))}</rt></ruby>"),
                                 text)
@@ -7435,6 +7474,12 @@ def _terminal_text(text: str, footnotes: dict[str, Any] | None) -> str:
             return match.group(0)  # a price like $5 and $10 is not math
         return _terminal_math_text(body)
 
+    math = _INLINE_MATH.get()
+    if math is not None:   # ∑ the caller's owner draws the formula; what it has no text for falls to the approximation below
+        def draw(match: re.Match[str]) -> str:
+            drawn = _inline_math(match, math)
+            return match.group(0) if drawn is None else _terminal_clean(drawn)
+        text = _INLINE_MATH_RE.sub(draw, text)
     text = _TERMINAL_MATH_RE.sub(math_repl, text)
     text = re.sub(r"\\[([](.+?)\\[)\]]",
                   lambda m: _terminal_math_text(m.group(1)), text)
@@ -7521,7 +7566,8 @@ def _terminal_table(
 
 
 def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
-                         fence_renderers: Mapping[str, Callable[[str], str]] | None = None) -> str:
+                         fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
+                         inline_math: Callable[[str], str | None] | None = None) -> str:
     """Render the Markdown lite subset for a rich terminal (one-way).
 
     The terminal counterpart of ``markdown_to_html``: headings get ANSI
@@ -7544,6 +7590,11 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
     fences get a plain-text approximation (TeX symbols, ``(a)/(b)``
     fractions, ``√(...)``).
 
+    ``inline_math`` is the same hook as in :func:`markdown_to_html`: the
+    caller's renderer returns the text of a formula written inside a sentence
+    (``$...$`` or ``\\(...\\)``); where it returns ``None`` or refuses with
+    ``ValueError``, the built-in approximation above applies.
+
     ``fence_renderers`` is the same hook as in :func:`markdown_to_html`:
     an exact fence language maps to a trusted caller-provided renderer
     that returns terminal text (it may carry its own SGR), for example
@@ -7562,20 +7613,26 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
+    if inline_math is not None and not callable(inline_math):
+        raise ValueError("inline_math requires a callable renderer")
     kept, defs = _collect_footnote_definitions(content.splitlines(), [])
     footnotes: dict[str, Any] = {"defs": defs, "order": []}
-    out = _terminal_render("\n".join(kept), color, width, renderers, footnotes)
-    order = footnotes["order"]
-    if order:
-        if out:
-            out.append("")
-        out.append(_terminal_sgr("─" * min(width, 40), "2", color))
-        index = 0
-        while index < len(order):  # a note may itself reference a note
-            ident = order[index]
-            note = _terminal_inline(_lite_inline(defs[ident]), color, footnotes)
-            out.append(f"[{index + 1}] {note}")
-            index += 1
+    token = _INLINE_MATH.set(inline_math)
+    try:
+        out = _terminal_render("\n".join(kept), color, width, renderers, footnotes)
+        order = footnotes["order"]
+        if order:
+            if out:
+                out.append("")
+            out.append(_terminal_sgr("─" * min(width, 40), "2", color))
+            index = 0
+            while index < len(order):  # a note may itself reference a note
+                ident = order[index]
+                note = _terminal_inline(_lite_inline(defs[ident]), color, footnotes)
+                out.append(f"[{index + 1}] {note}")
+                index += 1
+    finally:
+        _INLINE_MATH.reset(token)
     return "\n".join(out) + "\n"
 
 
