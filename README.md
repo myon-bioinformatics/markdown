@@ -174,7 +174,16 @@ math:
 
 :::
 ~~~~
- Callback HTML is trusted by the
+A `:::details` / `:::cards` body is ordinary block Markdown rendered by the
+document's own block renderer: GFM tables, lists, task lists, quotes,
+`> [!NOTE]` alerts, rules, definition lists and footnote references work as
+they do outside (HTML, terminal, and back through `html_to_markdown()`). A
+heading line in a body stays paragraph text (`## x` as typed: no `<h1>`–`<h6>`,
+no id, not listed by `table_of_contents()`; use `**bold**` for a title there),
+and the first unfenced `:::` closes the container, so `:::note` / `:::message`
+stay text inside it.
+
+Callback HTML is trusted by the
 caller, not a generic raw-HTML opt-in. Block IAL is supported. For trusted
 authored layouts, `raw_html=True` also lets `markdown="1"` containers assemble
 Markdown and registered figures into one HTML fragment. Ordinary prose keeps
@@ -184,7 +193,8 @@ without rebuilding its sections or cards. Raw HTML remains escaped by default.
 
 ▦ Several examples or figures can share one place instead of stacking down the
 page: `:::cards label` holds cards separated by an unfenced `---` line (bodies
-follow the `:::details` contract, registered fences included; no nesting).
+follow the `:::details` contract: ordinary block Markdown, registered fences
+included; no nesting).
 `markdown_to_html()` writes one `<div class="markdown-cards">` row of
 `<section class="markdown-card">`, each ending with its place (`▦ 1 / 3`).
 With `cards_stylesheet()` (part of `default_stylesheet()`) one card shows, the
