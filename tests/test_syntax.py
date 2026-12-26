@@ -799,13 +799,149 @@ def test_cards_generator_shape() -> None:
 
 def test_details_output_is_unchanged_by_the_shared_container_body() -> None:
     source = ":::details 見本 **b**\n本文 *i*\n続き\n\n```toon\na: 1\n```\n\n---\n\n後\n:::\n\n次\n"
-    assert md.markdown_to_html(source) == (  # pinned before :::cards shared its body code; --- stays paragraph-level text
+    assert md.markdown_to_html(source) == (  # pinned before :::cards shared its body code; --- is a rule since bodies are blocks
         '<details>\n<summary>見本 <strong>b</strong></summary>\n<p>本文 <em>i</em> 続き</p>\n'
-        '<pre><code class="language-toon">a: 1\n</code></pre>\n<p>---</p>\n<p>後</p>\n</details>\n<p>次</p>\n'
+        '<pre><code class="language-toon">a: 1\n</code></pre>\n<hr />\n<p>後</p>\n</details>\n<p>次</p>\n'
     )
-    assert md.markdown_to_terminal(source, color=False) == (
-        "▸ 見本 b\n  本文 i\n  続き\n\n  ┌─ toon\n  │ a: 1\n  └─\n\n  " + "─" * 80 + "\n\n  後\n\n次\n"
+    assert md.markdown_to_terminal(source, color=False) == (  # the rule fits the body: the width less its indent
+        "▸ 見本 b\n  本文 i\n  続き\n\n  ┌─ toon\n  │ a: 1\n  └─\n\n  " + "─" * 78 + "\n\n  後\n\n次\n"
     )
+
+
+# Bodies of paragraphs and fences only: HTML and terminal output captured on main before container bodies became blocks.
+CONTAINER_PINS = {
+    'details': (
+        ":::details 開く [^n]\n一行目 **太字** と `code`\n二行目 [link](https://example.com)\n\n別の段落 $x$\n\n```python\nprint('a')\n:::\n```\n\n```mermaid\ngraph TD\n```\n最後\n:::\n\n後ろ[^n]\n\n[^n]: 注\n",
+        '<details>\n<summary>開く <sup class="footnote-ref"><a href="#fn-n" id="fnref-n">1</a></sup></summary>\n<p>一行目 <strong>太字</strong> と <code>code</code> 二行目 <a href="https://example.com">link</a></p>\n<p>別の段落 <i>x</i></p>\n<pre><code class="language-python">print(\'a\')\n:::\n</code></pre>\n<pre class="mermaid">graph TD</pre>\n<p>最後</p>\n</details>\n<p>後ろ<sup class="footnote-ref"><a href="#fn-n">1</a></sup></p>\n<section class="footnotes">\n<ol>\n<li id="fn-n">注 <a href="#fnref-n" class="footnote-backref">↩</a></li>\n</ol>\n</section>\n',
+        "▸ 開く [1]\n  一行目 太字 と code\n  二行目 link <https://example.com>\n\n  別の段落 $x$\n\n  ┌─ python\n  │ print('a')\n  │ :::\n  └─\n\n  ┌─ mermaid\n  │ graph TD\n  └─\n  最後\n\n後ろ[1]\n\n────────────────────────────────────────\n[1] 注\n",
+        "\x1b[1m▸ 開く [1]\x1b[0m\n  一行目 \x1b[1m太字\x1b[0m と \x1b[33mcode\x1b[0m\n  二行目 \x1b]8;;https://example.com\x1b\\\x1b[4;34mlink\x1b[0m\x1b]8;;\x1b\\ <https://example.com>\n\n  別の段落 $x$\n\n  \x1b[2m┌─ python\x1b[0m\n  │ print('a')\n  │ :::\n  \x1b[2m└─\x1b[0m\n\n  \x1b[2m┌─ mermaid\x1b[0m\n  │ graph TD\n  \x1b[2m└─\x1b[0m\n  最後\n\n後ろ[1]\n\n\x1b[2m────────────────────────────────────────\x1b[0m\n[1] 注\n",
+    ),
+    'cards': (
+        ':::cards 見本\n一枚目 **a**\n続き\n\n```text\n---\n```\n---\n二枚目\n\n二枚目の段落\n---\n\n---\n三枚目 `c`\n:::\n\n後ろ\n',
+        '<div class="markdown-cards" role="group" aria-label="見本" tabindex="0">\n<section class="markdown-card" aria-label="1 / 3"><p>一枚目 <strong>a</strong> 続き</p>\n<pre><code class="language-text">---\n</code></pre>\n<p class="markdown-card-count">▦ 1 / 3</p></section>\n<section class="markdown-card" aria-label="2 / 3"><p>二枚目</p>\n<p>二枚目の段落</p>\n<p class="markdown-card-count">▦ 2 / 3</p></section>\n<section class="markdown-card" aria-label="3 / 3"><p>三枚目 <code>c</code></p>\n<p class="markdown-card-count">▦ 3 / 3</p></section>\n</div>\n<p>後ろ</p>\n',
+        '▦ 見本（3）\n── 1 / 3 ──\n  一枚目 a\n  続き\n\n  ┌─ text\n  │ ---\n  └─\n\n── 2 / 3 ──\n  二枚目\n\n  二枚目の段落\n\n── 3 / 3 ──\n  三枚目 c\n\n後ろ\n',
+        '\x1b[1m▦ 見本（3）\x1b[0m\n\x1b[2m── 1 / 3 ──\x1b[0m\n  一枚目 \x1b[1ma\x1b[0m\n  続き\n\n  \x1b[2m┌─ text\x1b[0m\n  │ ---\n  \x1b[2m└─\x1b[0m\n\n\x1b[2m── 2 / 3 ──\x1b[0m\n  二枚目\n\n  二枚目の段落\n\n\x1b[2m── 3 / 3 ──\x1b[0m\n  三枚目 \x1b[33mc\x1b[0m\n\n後ろ\n',
+    ),
+    'cards_one': (
+        ':::cards\nだけ\n:::\n',
+        '<div class="markdown-cards" role="group" aria-label="カード" tabindex="0">\n<section class="markdown-card" aria-label="1 / 1"><p>だけ</p></section>\n</div>\n',
+        '▦（1）\n── 1 / 1 ──\n  だけ\n',
+        '\x1b[1m▦（1）\x1b[0m\n\x1b[2m── 1 / 1 ──\x1b[0m\n  だけ\n',
+    ),
+    'details_empty': (
+        ':::details\n:::\n',
+        '<details>\n<summary></summary>\n</details>\n',
+        '▸ 詳細\n',
+        '\x1b[1m▸ 詳細\x1b[0m\n',
+    ),
+}
+
+
+@pytest.mark.parametrize("name", sorted(CONTAINER_PINS))
+def test_container_bodies_of_paragraphs_and_fences_render_byte_identically(name: str) -> None:
+    source, html, plain, coloured = CONTAINER_PINS[name]
+    renderers = {"mermaid": lambda body: '<pre class="mermaid">' + body + "</pre>"}
+    assert md.markdown_to_html(source, fence_renderers=renderers, inline_math=lambda tex: f"<i>{tex}</i>") == html
+    assert md.markdown_to_terminal(source, color=False) == plain
+    assert md.markdown_to_terminal(source, width=40) == coloured
+
+
+CONTAINER_TABLE = "| a | b |\n| --- | --- |\n| 1 | **2** |\n"
+TABLE_HTML = ("<table>\n<thead>\n<tr><th>a</th><th>b</th></tr>\n</thead>\n<tbody>\n"
+              "<tr><td>1</td><td><strong>2</strong></td></tr>\n</tbody>\n</table>")
+
+
+def test_details_body_renders_a_table_as_outside() -> None:
+    html = md.markdown_to_html(f"before\n\n:::details 表\n前\n\n{CONTAINER_TABLE}\n後\n:::\n")
+    assert html == f"<p>before</p>\n<details>\n<summary>表</summary>\n<p>前</p>\n{TABLE_HTML}\n<p>後</p>\n</details>\n"
+    assert "| --- |" not in html and TABLE_HTML + "\n" == md.markdown_to_html(CONTAINER_TABLE)
+    aligned = md.markdown_to_html(":::details s\n| a |\n|:-:|\n| 1 |\n:::\n", table_alignment=True)  # the document's options apply
+    assert '<th style="text-align:center">a</th>' in aligned
+
+
+def test_details_body_renders_lists_quotes_alerts_and_rules() -> None:
+    source = (":::details s\n- x\n  - y\n- [ ] t\n- [x] d\n\n1. one\n2. two\n\n> q\n\n> [!NOTE]\n> n\n\n---\n\nterm\n: def\n:::\n")
+    html = md.markdown_to_html(source, definition_lists=True)
+    body = html.removeprefix("<details>\n<summary>s</summary>\n").removesuffix("</details>\n")
+    assert body != html and body == md.markdown_to_html(source.split("\n", 1)[1].removesuffix(":::\n"), definition_lists=True)
+    for piece in ("<ul>\n<li>x\n<ul>\n<li>y</li>", '<li><input type="checkbox" disabled /> t</li>',
+                  '<li><input type="checkbox" disabled checked /> d</li>', "<ol>\n<li>one</li>\n<li>two</li>\n</ol>",
+                  "<blockquote>\n<p>q</p>\n</blockquote>", 'data-alert="NOTE"', "<hr />", "<dl>\n<dt>term</dt>\n<dd>def</dd>\n</dl>"):
+        assert piece in body, piece
+    assert "<p>- " not in html and "<p>&gt;" not in html
+
+
+def test_colon_alerts_stay_text_inside_a_container_because_the_first_colons_close_it() -> None:
+    html = md.markdown_to_html(":::details s\na\n:::note\nb\n:::\nafter\n:::\n")
+    assert html == "<details>\n<summary>s</summary>\n<p>a :::note b</p>\n</details>\n<p>after :::</p>\n"  # as before
+    assert "markdown-alert" not in md.markdown_to_html(":::cards\n:::message\nb\n:::\n")
+    quoted = md.markdown_to_html(":::details s\n> [!TIP]\n> :::note\n> inner\n> :::\n:::\n")  # quoted colons do not close it
+    assert quoted.count("<aside") == 2 and quoted.endswith("</aside>\n</details>\n")
+
+
+def test_cards_body_renders_blocks_and_rules_still_split_the_cards() -> None:
+    html = _cards_html(f":::cards 表\n{CONTAINER_TABLE}---\n- x\n- [x] y\n\n> q\n---\n```\n---\n| c |\n```\n:::\n")
+    cards = html.split('<section class="markdown-card"')[1:]
+    assert len(cards) == 3 and html.count("<table>") == 1 and "<hr />" not in html
+    assert cards[0].startswith(' aria-label="1 / 3">' + TABLE_HTML + '\n<p class="markdown-card-count">▦ 1 / 3</p></section>')
+    assert "<ul>\n<li>x</li>" in cards[1] and "<blockquote>" in cards[1] and "checked" in cards[1]
+    assert "<pre><code>---\n| c |\n</code></pre>" in cards[2]
+    assert _cards_html(":::cards\n---\n\n---\n:::\n") == ""  # runs without a block are still dropped
+
+
+def test_container_body_uses_the_callers_fence_renderer_and_inline_math() -> None:
+    seen: list[str] = []
+
+    def draw(body: str) -> str:
+        seen.append(body)
+        return "<figure>drawn</figure>"
+
+    source = ":::details s\n- $x$\n\n```toon\na: 1\n```\n図: 題\n\n| $y$ |\n| --- |\n:::\n"
+    html = md.markdown_to_html(source, fence_renderers={"toon": draw}, inline_math=lambda tex: f"<i>{tex}</i>")
+    assert seen == ["a: 1"] and "<figure>drawn</figure>" in html and "<li><i>x</i></li>" in html and "<th><i>y</i></th>" in html
+    assert md.markdown_to_html(source, raw_html=True, fence_renderers={"toon": draw}).count("<figure>drawn</figure>") == 1
+
+
+def test_footnotes_in_a_container_share_the_documents_numbering_and_one_section() -> None:
+    source = ("前[^a]\n\n:::details s[^b]\n| k | v |\n| --- | --- |\n| x | y[^c] |\n\n- again[^a]\n\n[^c]: in the body\n:::\n\n"
+              ":::cards\n1[^d]\n---\n2[^b]\n:::\n\n後[^e]\n\n[^a]: A\n[^b]: B\n[^d]: D\n[^e]: E\n")
+    html = md.markdown_to_html(source)
+    assert html.count('<section class="footnotes">') == 1 and html.rstrip().endswith("</section>")
+    assert re.findall(r'href="#fn-(\w)"(?: id="fnref-\w")?>(\d)<', html) == [
+        ("a", "1"), ("b", "2"), ("c", "3"), ("a", "1"), ("d", "4"), ("b", "2"), ("e", "5")]
+    assert re.findall(r'id="fnref-(\w)"', html) == ["a", "b", "c", "d", "e"]  # one back-reference target per note
+    assert re.findall(r'<li id="fn-(\w)">', html) == ["a", "b", "c", "d", "e"]
+    plain = md.markdown_to_terminal(source, color=False)
+    assert "│ x │ y[3] │" in plain and plain.count("[3] in the body") == 1
+
+
+def test_a_heading_line_in_a_container_stays_paragraph_text_without_id_or_toc_entry() -> None:
+    source = "# a\n\n:::details s\ntext\n## a\nmore\n\n### b\n\n> [!NOTE]\n> ## c\n:::\n\n:::cards\n## a\n:::\n\n## a\n"
+    html = md.markdown_to_html(source, heading_ids=True)
+    assert re.findall(r"<h\d[^>]*>", html) == ['<h1 id="a">', '<h2 id="a-3">']  # numbering as before: no id moved
+    assert "<p>text ## a more</p>\n<p>### b</p>" in html and "<p>## c</p>\n</aside>" in html
+    assert md.table_of_contents(source) == "- [a](#a)\n  - [a](#a-3)\n"
+    assert "<h" not in md.markdown_to_html(":::details s\n## a\n:::\n")
+
+
+def test_terminal_draws_a_table_and_lists_inside_a_container_within_the_narrower_body() -> None:
+    plain = md.markdown_to_terminal(f":::details 表\n{CONTAINER_TABLE}\n- x\n- [x] y\n\n---\n:::\n", color=False, width=24)
+    assert plain == ("▸ 表\n  ┌───┬───┐\n  │ a │ b │\n  ├───┼───┤\n  │ 1 │ 2 │\n  └───┴───┘\n\n  • x\n  ☑ y\n\n  " + "─" * 22 + "\n")
+    cards = md.markdown_to_terminal(f":::cards\n{CONTAINER_TABLE}---\n1. one\n\n***\n:::\n", color=False, width=24)
+    assert cards == ("▦（2）\n── 1 / 2 ──\n  ┌───┬───┐\n  │ a │ b │\n  ├───┼───┤\n  │ 1 │ 2 │\n  └───┴───┘\n\n"
+                     "── 2 / 2 ──\n  1. one\n\n  " + "─" * 22 + "\n")
+    assert max(len(line) for line in plain.splitlines() + cards.splitlines()) == 24
+
+
+@pytest.mark.parametrize("source", [
+    f":::details 表\n前\n\n{CONTAINER_TABLE}\n- x\n  - y\n- [ ] t\n\n1. one\n\n> q\n\n---\n\n後\n:::\n",
+    f":::cards 表\n{CONTAINER_TABLE}---\n- x\n- [x] y\n\n> q\n:::\n",
+])
+def test_blocks_in_a_container_round_trip_through_html(source: str) -> None:
+    html = md.markdown_to_html(source)
+    back = md.html_to_markdown(html)
+    assert back == source and md.dom_to_markdown(md.parse_html_dom(html)) == back
+    assert md.markdown_to_html(back) == html
 
 
 # ═══ · emphasis ══════════════════════════════════════════════════════════════════════════════════════════

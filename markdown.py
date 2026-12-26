@@ -199,7 +199,10 @@ SUPPORTED = {
         "angle-bracket autolinks in markdown_to_html "
         "(<https://...> / <http://...> -> <a href>; bare URLs stay literal)",
         ":::details summary containers in markdown_to_html "
-        "(Zenn-style :::details ... ::: -> <details><summary>; raw HTML <details> stays escaped)",
+        "(Zenn-style :::details ... ::: -> <details><summary>; raw HTML <details> stays escaped; "
+        "the body is ordinary block Markdown: tables, lists, task lists, quotes, > [!NOTE] alerts, rules, "
+        "fences with the caller's renderers, footnote references; a heading line there stays paragraph text, "
+        "not <h1>-<h6>, and is not listed)",
         ":::cards label containers in markdown_to_html (cards separated by an unfenced --- line -> one "
         "<div class=\"markdown-cards\"> row of <section class=\"markdown-card\">, each with its ▦ n / N place; "
         "swapped sideways by CSS scroll-snap from cards_stylesheet(), no script; html_to_markdown restores the container)",
@@ -280,7 +283,9 @@ UNSUPPORTED = {
         "raw HTML <details> in Markdown (escaped, not passed through; use details() / :::details)",
         "nested :::details / ::::details containers (the first ::: closes the block)",
         "nested :::cards / :::details inside :::cards (the first ::: closes the row; "
-        "card bodies are paragraphs and fenced code, as in :::details)",
+        "card bodies are ordinary block Markdown, as in :::details)",
+        ":::note / :::message inside :::details or :::cards (their closing ::: would close the container; "
+        "the opener stays text there, use > [!NOTE])",
         "footnote lazy continuation (unindented wrapping stays a new paragraph; "
         "only 2+ space / tab indented continuation is kept). Unused definitions are "
         "dropped. Undefined [^id] stays literal. Duplicate ids: first definition wins",
@@ -1158,7 +1163,7 @@ def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int
     """``(position, level, title)`` of every ATX heading that ``markdown_to_html`` renders as ``<h1>``–``<h6>``, in order.
 
     Mirrors the block loop of ``markdown_to_html``: fenced code, ``:::details`` / ``:::cards`` containers and plain blockquotes render
-    no headings; alert bodies (``> [!NOTE]``, ``:::note``, ``:::message``) are rendered as Markdown again; footnote
+    no headings (a heading line in a container stays paragraph text); alert bodies (``> [!NOTE]``, ``:::note``, ``:::message``) are rendered as Markdown again; footnote
     definitions are dropped first. ``positions`` (parallel to ``lines``) labels each line; a nested body labels its lines
     with the line numbers of the outermost document, so a heading is found again by that line number when it is rendered."""
     kept_indices: list[int] = []
@@ -2002,13 +2007,19 @@ def details(summary: str, body: str = "") -> str:
     """Build a collapsible section using Zenn's ``:::details`` form.
 
     ``markdown_to_html()`` turns this into ``<details><summary>…</summary>…``.
-    Summary and body inlines (bold / italic / code / links) are parsed; nested
-    block constructs inside the body stay paragraph text (small contract).
+    The summary takes inlines (bold / italic / code / links). The body is ordinary
+    block Markdown rendered by the document's own block renderer: tables, lists,
+    task lists, quotes, ``> [!NOTE]`` alerts, rules, fenced code with the caller's
+    ``fence_renderers``, footnote references numbered with the document. A heading
+    line in the body stays paragraph text (``## x`` as typed), not ``<h1>``–``<h6>``:
+    it gets no id and ``table_of_contents()`` does not list it. Use ``**bold**``
+    for a title inside the body.
     Raw HTML ``<details>`` in Markdown input stays escaped — this helper is
     the supported way to emit the element.
 
     Nested ``:::details`` / ``::::details`` is unsupported: the first ``:::``
-    closer ends the block.
+    closer ends the block, so ``:::note`` / ``:::message`` openers stay text
+    inside the body.
     """
     summary_line = str(summary).replace("\n", " ").strip()
     opener = f":::details {summary_line}" if summary_line else ":::details"
@@ -2027,8 +2038,8 @@ def cards(items: Iterable[str], label: str = "") -> str:
     ``<section class="markdown-card">`` per card with its ``▦ n / N`` place; with
     :func:`cards_stylesheet` one card shows, the next peeks, and the reader scrolls sideways
     (CSS scroll-snap, no script). ``markdown_to_terminal()`` lists every card under ``── n / N ──``.
-    A card body follows the ``:::details`` body contract (paragraphs and fenced code, with the
-    caller's ``fence_renderers``). Empty items are dropped; nesting is unsupported (the first
+    A card body follows the ``:::details`` body contract (ordinary block Markdown: tables, lists,
+    quotes, fenced code with the caller's ``fence_renderers``). Empty items are dropped; nesting is unsupported (the first
     ``:::`` closes the row), and a ``---`` line outside a fence always starts the next card.
     """
     label_line = str(label).replace("\n", " ").strip()
@@ -5330,30 +5341,15 @@ def _footnotes_section_html(
     return "\n".join(items)
 
 
-def _container_bodies_html(
-    lines: list[str],
-    start: int,
-    render_inline,
-    renderers: Mapping[str, Callable[[str], str]],
-    *,
-    split: bool = False,
-) -> tuple[list[list[str]], int]:
-    """The body of the ``:::`` container opened at ``start``, as HTML pieces, and the index after it.
+def _container_bodies(lines: list[str], start: int, *, split: bool = False) -> tuple[list[list[str]], int]:
+    """The body lines of the ``:::`` container opened at ``start``, and the index after it.
 
-    Paragraphs and fenced code; only an unfenced ``:::`` closes the container. Inner headings/lists/nested
-    containers retain the existing paragraph contract. Code rendering and fence recognition reuse the main
-    renderer and scanner. One body, or with ``split`` (``:::cards``) one per run between unfenced ``---`` lines.
+    Only an unfenced ``:::`` closes the container (fences as the shared scanner reads them), so containers do not nest.
+    One body, or with ``split`` (``:::cards``) one per run between unfenced ``---`` lines. The caller renders each body
+    with the block renderer of the document it sits in.
     """
     i = start + 1
     bodies: list[list[str]] = [[]]
-    paragraph: list[str] = []
-
-    def flush_paragraph() -> None:
-        if paragraph:
-            text = " ".join(line.strip() for line in paragraph)
-            bodies[-1].append(f"<p>{render_inline(text)}</p>")
-            paragraph.clear()
-
     while i < len(lines):
         line = lines[i]
         if _COLON_CONTAINER_CLOSE_RE.match(line):
@@ -5361,28 +5357,20 @@ def _container_bodies_html(
             break
         active, opened, _ = _advance_fence(None, line)
         if opened:
-            flush_paragraph()
-            code_lines = [line]
+            bodies[-1].append(line)
             i += 1
             while i < len(lines):
-                code_lines.append(lines[i])
+                bodies[-1].append(lines[i])
                 active, _, closed = _advance_fence(active, lines[i])
                 i += 1
                 if closed:
                     break
-            # Only a fenced segment is delegated, never the prose/container.
-            bodies[-1].append(markdown_to_html("\n".join(code_lines), fence_renderers=renderers).removesuffix("\n"))
             continue
         if split and _CARDS_SPLIT_RE.match(line):
-            flush_paragraph()
             bodies.append([])
-        elif not line.strip():
-            flush_paragraph()
         else:
-            paragraph.append(line)
+            bodies[-1].append(line)
         i += 1
-
-    flush_paragraph()
     return bodies, i
 
 
@@ -5391,11 +5379,11 @@ def _consume_details(
     start: int,
     summary: str,
     render_inline,
-    renderers: Mapping[str, Callable[[str], str]],
+    render_body: Callable[[list[str]], list[str]],
 ) -> tuple[str, int]:
-    """``:::details`` as ``<details><summary>``: the body contract of :func:`_container_bodies_html`."""
-    bodies, i = _container_bodies_html(lines, start, render_inline, renderers)
-    parts = ["<details>", f"<summary>{render_inline(summary)}</summary>", *bodies[0], "</details>"]
+    """``:::details`` as ``<details><summary>``; ``render_body`` renders the body lines as blocks of the same document."""
+    bodies, i = _container_bodies(lines, start)
+    parts = ["<details>", f"<summary>{render_inline(summary)}</summary>", *render_body(bodies[0]), "</details>"]
     return "\n".join(parts), i
 
 
@@ -5403,15 +5391,14 @@ def _consume_cards(
     lines: list[str],
     start: int,
     label: str,
-    render_inline,
-    renderers: Mapping[str, Callable[[str], str]],
+    render_body: Callable[[list[str]], list[str]],
 ) -> tuple[str, int]:
     """``:::cards`` as one sideways row: a card per run between unfenced ``---`` lines, empty runs dropped.
 
     Each card says its place (``▦ n / N``) when there is more than one; a row without cards renders nothing.
     """
-    bodies, i = _container_bodies_html(lines, start, render_inline, renderers, split=True)
-    shown = [body for body in bodies if body]
+    bodies, i = _container_bodies(lines, start, split=True)
+    shown = [body for body in map(render_body, bodies) if body]
     if not shown:
         return "", i
     name = html_module.escape(label or _CARDS_DEFAULT_LABEL, quote=True)
@@ -5434,6 +5421,7 @@ def _alert_aside_html(
     render_inline,
     heading_context: tuple[dict, list] | None = None,
     body_positions: list | None = None,
+    render_body: Callable[[str], str] | None = None,
 ) -> str:
     kind_slug = kind.lower()
     kind_token = html_module.escape(kind.upper(), quote=True)
@@ -5455,7 +5443,9 @@ def _alert_aside_html(
     ]
     body = body_markdown.strip("\n")
     if body.strip():
-        if heading_context is None:
+        if render_body is not None:  # inside a :::details / :::cards container
+            body_html = render_body(body).rstrip("\n")
+        elif heading_context is None:
             body_html = markdown_to_html(body).rstrip("\n")
         else:
             body_html = _render_alert_body_with_heading_ids(body_markdown, heading_context, body_positions).rstrip("\n")
@@ -5472,6 +5462,7 @@ def _consume_blockquote_alert(
     render_inline,
     positions: list | None = None,
     heading_context: tuple[dict, list] | None = None,
+    render_body: Callable[[str], str] | None = None,
 ) -> tuple[str, int]:
     i = start + 1
     body_lines: list[str] = []
@@ -5493,6 +5484,7 @@ def _consume_blockquote_alert(
         render_inline=render_inline,
         heading_context=heading_context,
         body_positions=body_positions,
+        render_body=render_body,
     )
     return html, i
 
@@ -5506,6 +5498,7 @@ def _consume_colon_alert(
     render_inline,
     positions: list | None = None,
     heading_context: tuple[dict, list] | None = None,
+    render_body: Callable[[str], str] | None = None,
 ) -> tuple[str, int]:
     i = start + 1
     body_lines: list[str] = []
@@ -5524,6 +5517,7 @@ def _consume_colon_alert(
         render_inline=render_inline,
         heading_context=heading_context,
         body_positions=body_positions,
+        render_body=render_body,
     )
     return html, i
 
@@ -6042,9 +6036,16 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
     - ``:::note`` / ``:::note info|warn|alert`` … ``:::`` is ``qiita``.
     - ``:::message`` / ``:::message alert`` … ``:::`` is ``zenn``.
     - ``:::details Summary`` … ``:::`` becomes ``<details><summary>``.
-      Nested inlines and fenced code are parsed. Other nested blocks stay
-      paragraph text. Only an unfenced ``:::`` closes the container. Raw
-      HTML ``<details>`` stays escaped.
+      The body is ordinary block Markdown, rendered by this same block
+      loop under the same options, fence renderers and footnotes (tables,
+      lists, task lists, quotes, ``> [!NOTE]`` alerts, rules, definition
+      lists, fenced code). A heading line in the body stays paragraph text
+      as before (``## x`` as typed), not ``<h1>``–``<h6>``: it has no id
+      and ``table_of_contents()`` does not list it. Only an unfenced ``:::``
+      closes the container, so containers do not nest and ``:::note`` /
+      ``:::message`` openers stay text inside it. Raw HTML ``<details>``
+      stays escaped. ``:::cards`` bodies follow the same contract, one per run
+      between unfenced ``---`` lines.
     - Ordinary ``>`` lines that are not an alert opener become
       ``<blockquote>`` (multi-line; blank ``>`` lines split paragraphs).
       Nested block constructs inside the quote are not parsed.
@@ -6122,22 +6123,51 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
 
 
 def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], str]],
-                          context: tuple[dict, list] | None = None) -> str:
-    """Render a Markdown run with optional document-wide heading positions."""
+                          context: tuple[dict, list] | None = None,
+                          container: tuple[dict, list, set, bool] | None = None) -> str:
+    """Render a Markdown run with optional document-wide heading positions.
+
+    ``container`` is given for the body of a ``:::details`` / ``:::cards`` container: the footnote definitions, order and
+    seen references of the document it sits in, and whether a ``:::`` line is text. The body is then rendered by this
+    same block loop and shares the document's footnote numbering, writes no footnote section of its own, opens no
+    ``:::`` block (the first unfenced ``:::`` already closed the container) and leaves a heading line as paragraph
+    text (the heading scan lists none there, and every ``<h1>``–``<h6>`` of a document has a table-of-contents
+    entry). A ``> [!NOTE]`` alert in such a body renders its own body the same way, with the footnotes of an alert
+    body anywhere (none) and its ``:::`` blocks open."""
     # Sanitize before all parsing paths, including fenced code: html.escape
     # leaves NUL intact, and input must not forge internal NUL placeholders.
     heading_slugs, line_positions = context if context is not None else (None, None)
     content = content.replace("\x00", "\ufffd")
     source_lines = content.splitlines()
     source_index: list[int] = []
-    lines, footnote_defs = _collect_footnote_definitions(source_lines, source_index)
+    if container is None:
+        lines, footnote_defs = _collect_footnote_definitions(source_lines, source_index)
+        footnote_order: list[str] = []
+        footnote_ref_seen: set[str] = set()
+    else:  # the document already took its definitions out of these lines
+        lines, source_index = source_lines, list(range(len(source_lines)))
+        footnote_defs, footnote_order, footnote_ref_seen, colon_is_text = container
     positions = line_positions if line_positions is None else [line_positions[k] for k in source_index]
     heading_context = None if heading_slugs is None else (heading_slugs, positions)
-    footnote_order: list[str] = []
-    footnote_ref_seen: set[str] = set()
     out: list[str] = []
     i = 0
     in_list: str | None = None
+
+    def render_body(body: list[str]) -> list[str]:
+        """A container body as blocks of this document (same fence renderers, options and footnotes)."""
+        html = _markdown_to_html_run("\n".join(body), renderers, None, (footnote_defs, footnote_order, footnote_ref_seen, True))
+        return [html.removesuffix("\n")] if html else []
+
+    def render_alert_body(body: str) -> str:
+        return _markdown_to_html_run(body, {}, None, ({}, [], set(), False))
+
+    def heading_at(text: str) -> re.Match[str] | None:
+        """An ATX heading line, outside a container: inside one it stays paragraph text, as the heading scan reads it."""
+        return _HEADING_RE.match(text) if container is None else None
+
+    def colon_open(text: str) -> bool:
+        """A ``:::`` line that opens a block here: none inside a container, whose first ``:::`` closes it."""
+        return (container is None or not colon_is_text) and text.lstrip().startswith(":::")
 
     def close_list() -> None:
         nonlocal in_list
@@ -6290,10 +6320,10 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         if not line.strip():
             return True
         if (
-            _HEADING_RE.match(line)
+            heading_at(line)
             or _FENCE_RE.match(line)
             or _HR_RE.match(line)
-            or _is_alert_block_open(line)
+            or (_is_alert_block_open(line) and (colon_open(line) or _blockquote_alert_info(line) is not None))
             or _unquote_blockquote_line(line) is not None
             or _is_table_start(lines, index)
         ):
@@ -6357,7 +6387,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             i += 1
             continue
 
-        heading = _HEADING_RE.match(line)
+        heading = heading_at(line)
         if heading:
             close_list()
             level = len(heading.group(1))
@@ -6377,11 +6407,12 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         alert_info = _blockquote_alert_info(line)
         if alert_info:
             close_list()
-            html, i = _consume_blockquote_alert(lines, i, alert_info, render_inline, positions, heading_context)
+            html, i = _consume_blockquote_alert(lines, i, alert_info, render_inline, positions, heading_context,
+                                                render_alert_body if container is not None else None)
             out.append(html)
             continue
 
-        qiita_kind = _qiita_note_kind(line)
+        qiita_kind = _qiita_note_kind(line) if colon_open(line) else None
         if qiita_kind is not None:
             close_list()
             html, i = _consume_colon_alert(
@@ -6392,11 +6423,12 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
                 render_inline=render_inline,
                 positions=positions,
                 heading_context=heading_context,
+                render_body=render_alert_body if container is not None else None,
             )
             out.append(html)
             continue
 
-        zenn_kind = _zenn_message_kind(line)
+        zenn_kind = _zenn_message_kind(line) if colon_open(line) else None
         if zenn_kind is not None:
             close_list()
             html, i = _consume_colon_alert(
@@ -6407,21 +6439,22 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
                 render_inline=render_inline,
                 positions=positions,
                 heading_context=heading_context,
+                render_body=render_alert_body if container is not None else None,
             )
             out.append(html)
             continue
 
-        details_summary = _details_open_summary(line)
+        details_summary = _details_open_summary(line) if colon_open(line) else None
         if details_summary is not None:
             close_list()
-            html, i = _consume_details(lines, i, details_summary, render_inline, renderers)
+            html, i = _consume_details(lines, i, details_summary, render_inline, render_body)
             out.append(html)
             continue
 
-        cards_label = _cards_open_label(line)
+        cards_label = _cards_open_label(line) if colon_open(line) else None
         if cards_label is not None:
             close_list()
-            html, i = _consume_cards(lines, i, cards_label, render_inline, renderers)
+            html, i = _consume_cards(lines, i, cards_label, render_body)
             if html:
                 out.append(html)
             continue
@@ -6485,7 +6518,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         out.append(f"<p>{''.join(rendered_para)}</p>")
 
     close_list()
-    if footnote_order:
+    if footnote_order and container is None:
         out.append(_footnotes_section_html(footnote_order, footnote_defs, render_inline))
     return "\n".join(out) + ("\n" if out else "")
 
@@ -7918,7 +7951,7 @@ def _terminal_render(
                 index += 1
             label = _terminal_inline(_lite_inline(summary), color, footnotes)
             out.append(_terminal_sgr(f"▸ {label}", "1", color))
-            body = _terminal_render("\n".join(inner), color, width, renderers, footnotes)
+            body = _terminal_render("\n".join(inner), color, max(8, width - 2), renderers, footnotes)  # the body is indented by two
             out.extend("  " + line if line else "" for line in body)
         elif kind == "para" and _cards_open_label(block[1]) is not None:
             label = _terminal_inline(_lite_inline(_cards_open_label(block[1]) or ""), color, footnotes)
@@ -7939,7 +7972,7 @@ def _terminal_render(
                 if number > 1:
                     out.append("")
                 out.append(_terminal_sgr(f"── {number} / {len(shown)} ──", "2", color))
-                body = _terminal_render("\n".join(deck), color, width, renderers, footnotes)
+                body = _terminal_render("\n".join(deck), color, max(8, width - 2), renderers, footnotes)
                 out.extend("  " + line if line else "" for line in body)
         else:
             lines = [block[1]]
