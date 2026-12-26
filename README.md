@@ -182,6 +182,32 @@ its entity references; callback HTML passes through verbatim, including
 entities in attributes and MathML. The host can embed that completed fragment
 without rebuilding its sections or cards. Raw HTML remains escaped by default.
 
+▦ Several examples or figures can share one place instead of stacking down the
+page: `:::cards label` holds cards separated by an unfenced `---` line (bodies
+follow the `:::details` contract, registered fences included; no nesting).
+`markdown_to_html()` writes one `<div class="markdown-cards">` row of
+`<section class="markdown-card">`, each ending with its place (`▦ 1 / 3`).
+With `cards_stylesheet()` (part of `default_stylesheet()`) one card shows, the
+next peeks at the edge, and the reader swipes or scrolls sideways (CSS
+scroll-snap, no script); a tall card scrolls inside itself and print shows them
+all. `markdown_to_terminal()` lists every card under `── 1 / 3 ──`,
+`html_to_markdown()` restores the container, and `cards(items, label)` builds it:
+
+~~~~markdown
+:::cards 見本
+1枚目の文。
+
+```toon
+math:
+  frac[2]: x,2
+```
+---
+2枚目の文。
+---
+3枚目。
+:::
+~~~~
+
 This optional example requires a revision of ascii_artist providing
 `flow_markdown`, `flow_fence_html`, and `flow_fragment_css`; neither
 library imports the other automatically or adds a runtime dependency.
@@ -389,7 +415,8 @@ states its contract.
   `toon_fence_renderer` whose callbacks return text, and the terminal shows
   what the owner drew; a renderer returns `None` for a fence its owner has no text form for, and such a fence, like one with no renderer, stays source. Footnotes
   are numbered in reference order and collected at the end, `:::details`
-  becomes a `▸ summary` line with an indented body, and inline/display
+  becomes a `▸ summary` line with an indented body, `:::cards` a `▦ label（N）`
+  line with every card under `── n / N ──`, and inline/display
   math plus `latex` fences go to the caller's `inline_math` renderer for their
   text form (this module finds where a formula starts and ends and keeps no
   symbol table: with no renderer a formula stays as written). Not
@@ -538,6 +565,7 @@ checkboxes. Angle-bracket `<https://…>` / `<http://…>` autolinks become
 `<a href>` (bare URLs stay literal). `details(summary, body)` emits
 Zenn-style `:::details` which `markdown_to_html()` turns into
 `<details><summary>` (raw HTML `<details>` in Markdown stays escaped by default).
+`cards(items, label)` emits `:::cards` (bodies joined by `---`), one sideways row of cards.
 🔓 For trusted input, `markdown_to_html(text, raw_html=True)` passes CommonMark HTML blocks through
 (`<div>` / `<p>` / `<details>` … up to a blank line, `<script>` / `<style>` / `<pre>` up to the
 closing tag), renders the inside of a `markdown="1"` tag as Markdown, and keeps `&lt;`-style
