@@ -390,7 +390,9 @@ states its contract.
   what the owner drew; a renderer returns `None` for a fence its owner has no text form for, and such a fence, like one with no renderer, stays source. Footnotes
   are numbered in reference order and collected at the end, `:::details`
   becomes a `▸ summary` line with an indented body, and inline/display
-  math plus `latex`/`mathml` fences get a plain-text approximation. Not
+  math plus `latex` fences go to the caller's `inline_math` renderer for their
+  text form (this module finds where a formula starts and ends and keeps no
+  symbol table: with no renderer a formula stays as written). Not
   yet: Mermaid figures (shown as source) and raw HTML.
 - Plain text: `markdown_to_plain_text` drops block markers, unwraps inline marks
   and writes a link as `words (url)`, keeping fenced code as written (a clipboard's

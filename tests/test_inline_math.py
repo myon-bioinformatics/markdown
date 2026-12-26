@@ -39,11 +39,12 @@ def test_without_the_option_the_output_is_unchanged(source):
     assert "<math>" not in md.markdown_to_html(source)
 
 
-def test_terminal_takes_the_same_renderer_and_falls_back_to_its_approximation():
+def test_terminal_takes_the_same_renderer_and_keeps_what_it_has_no_text_for():
     text = lambda source: None if "none" in source else "⟦" + source + "⟧"
     out = md.markdown_to_terminal(r"質量 $m$、$none_1$、$5 and $10、`$x$`", color=False, inline_math=text)
-    assert out == "質量 ⟦m⟧、none_1、$5 and $10、$x$\n"
-    assert md.markdown_to_terminal(r"$N = -\frac{1}{2}kx$", color=False) == "N = -(1)/(2)kx\n"   # unchanged without the option
+    assert out == "質量 ⟦m⟧、$none_1$、$5 and $10、$x$\n"
+    assert md.markdown_to_terminal(r"$N = -\frac{1}{2}kx$", color=False) == "$N = -\\frac{1}{2}kx$\n"   # no renderer, no table here: as written
+    assert not hasattr(md, "_TERMINAL_TEX_SYMBOLS") and not hasattr(md, "_terminal_math_text")
     assert md.markdown_to_terminal("$x$", color=False, inline_math=lambda source: "\x1b[31m" + source) == "\ufffd[31mx\n"   # no terminal escapes from a renderer
 
 

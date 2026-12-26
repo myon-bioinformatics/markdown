@@ -7433,56 +7433,41 @@ def _terminal_sgr(text: str, code: str, color: bool) -> str:
 
 
 _TERMINAL_FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]]+)\]")
-_TERMINAL_MATH_RE = re.compile(r"\$\$(.+?)\$\$|\$([^$\n]+)\$")
-_TERMINAL_TEX_SYMBOLS = {
-    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε",
-    "theta": "θ", "lambda": "λ", "mu": "μ", "pi": "π", "sigma": "σ",
-    "tau": "τ", "phi": "φ", "omega": "ω", "infty": "∞", "pm": "±",
-    "mp": "∓", "times": "×", "cdot": "·", "div": "÷", "le": "≤",
-    "ge": "≥", "ne": "≠", "approx": "≈", "equiv": "≡", "to": "→",
-    "rightarrow": "→", "leftarrow": "←", "Rightarrow": "⇒", "in": "∈",
-    "subset": "⊂", "cup": "∪", "cap": "∩", "emptyset": "∅",
-    "sum": "∑", "prod": "∏", "int": "∫", "partial": "∂", "nabla": "∇",
-    "qquad": "  ", "quad": " ", "displaystyle": "",
-}
+_TERMINAL_MATH_RE = re.compile(r"\$\$(.+?)\$\$|\\[([](.+?)\\[)\]]")
 
 
-def _terminal_math_text(tex: str) -> str:
-    """Plain-text approximation of a TeX fragment (symbols, frac, sqrt)."""
-    text = tex.strip()
-    for _ in range(8):  # nested frac/sqrt settle in a few passes
-        new = re.sub(r"\\frac\{([^{}]*)\}\{([^{}]*)\}", r"(\1)/(\2)", text)
-        new = re.sub(r"\\sqrt\{([^{}]*)\}", r"√(\1)", new)
-        if new == text:
-            break
-        text = new
-    text = re.sub(
-        r"\\([A-Za-z]+)",
-        lambda m: _TERMINAL_TEX_SYMBOLS.get(m.group(1), m.group(1)),
-        text,
-    )
-    return text.replace("{", "").replace("}", "")
+def _terminal_formula(source: str) -> str:
+    """One formula as the caller's ``inline_math`` reads it in text, else as written.
+
+    This module finds where a formula starts and ends; what its symbols mean
+    (``\\alpha``, ``^2``) is the renderer's owner's table, so nothing is
+    approximated here.
+    """
+    renderer = _INLINE_MATH.get()
+    if renderer is not None:
+        try:
+            drawn = renderer(source)
+        except ValueError:
+            drawn = None
+        if drawn is not None and not isinstance(drawn, str):
+            raise TypeError("inline_math must return text or None")
+        if drawn is not None:
+            return drawn
+    return source
 
 
 def _terminal_text(text: str, footnotes: dict[str, Any] | None) -> str:
-    """Clean one text token; number footnote refs, approximate inline math."""
+    """Clean one text token; number footnote refs, hand formulas to the caller's renderer."""
     text = _terminal_clean(text)
-
-    def math_repl(match: re.Match[str]) -> str:
-        body = match.group(1) if match.group(1) is not None else match.group(2)
-        if match.group(1) is None and not re.search(r"[\\^_]", body):
-            return match.group(0)  # a price like $5 and $10 is not math
-        return _terminal_math_text(body)
-
     math = _INLINE_MATH.get()
-    if math is not None:   # ∑ the caller's owner draws the formula; what it has no text for falls to the approximation below
+    if math is not None:   # ∑ the caller's owner draws the formula; what it has no text for stays as written
         def draw(match: re.Match[str]) -> str:
             drawn = _inline_math(match, math)
             return match.group(0) if drawn is None else _terminal_clean(drawn)
         text = _INLINE_MATH_RE.sub(draw, text)
-    text = _TERMINAL_MATH_RE.sub(math_repl, text)
-    text = re.sub(r"\\[([](.+?)\\[)\]]",
-                  lambda m: _terminal_math_text(m.group(1)), text)
+        text = _TERMINAL_MATH_RE.sub(   # $$...$$ and \[...\] inside a line: the same renderer, the signs kept where it has none
+            lambda found: _terminal_clean(shown) if (shown := _terminal_formula(body := found.group(1) or found.group(2))) != body
+            else found.group(0), text)
     if footnotes is not None:
         defs, order = footnotes["defs"], footnotes["order"]
 
@@ -7688,7 +7673,7 @@ def _terminal_render(
                 index += 1
                 continue
             if lang in {"latex", "tex", "math"}:
-                out.append("    " + _terminal_clean(_terminal_math_text(" ".join(body.split()))))
+                out.append("    " + _terminal_clean(_terminal_formula(" ".join(body.split()))))
                 index += 1
                 continue
             if lang in {"mathml", "mml"}:
@@ -7742,7 +7727,7 @@ def _terminal_render(
                 index += 1
             joined = "\n".join(lines).strip()
             if joined.startswith("$$") and joined.endswith("$$") and len(joined) > 4:
-                expr = _terminal_math_text(" ".join(joined[2:-2].split()))
+                expr = _terminal_formula(" ".join(joined[2:-2].split()))
                 out.append("    " + _terminal_clean(expr))
             elif len(lines) >= 2 and _is_table_start(lines, 0):
                 rows = [_split_table_row(lines[0])]
