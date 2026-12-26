@@ -16,6 +16,9 @@ def _output_texts(blocks):
         if block["type"] == "output":
             yield block["text"]
         yield from _output_texts(block.get("blocks", []))
+        if block["type"] in ("gallery", "accordion"):   # 🗂️ their cards and folds hold blocks of their own
+            for item in block["items"]:
+                yield from _output_texts(item.get("blocks", []))
 
 
 def _documented_cli_and_api():
