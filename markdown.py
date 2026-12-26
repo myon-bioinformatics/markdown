@@ -7804,27 +7804,86 @@ def _render_with(inline: Any, tokens: list[tuple[Any, ...]]) -> str:
     return "".join(inline(token) for token in tokens)
 
 
+def _dialect_token(*, code: Any, marks: dict[str, tuple[str, str]], link: Any, image: Any,
+                   escape: Any = str) -> Any:
+    """One inline-token renderer for a lite dialect writer: ``escape`` text and code text,
+    wrap code with ``code``, emphasis with ``marks``; ``link(url, label_tokens, render)``
+    and ``image(url, alt)`` write the rest."""
+    def render(token: tuple[Any, ...]) -> str:
+        kind = token[0]
+        if kind == "text":
+            return escape(token[1])
+        if kind == "code":
+            return code(escape(token[1]))
+        if kind in marks:
+            return marks[kind][0] + _render_with(render, token[1]) + marks[kind][1]
+        if kind == "link":
+            return link(token[2], token[1], render)
+        if kind == "image":
+            return image(token[2], token[1])
+        return ""
+    return render
+
+
+def _lite_dialect(content: str, render: Any, *, heading: Any, code: Any, list_prefix: Any,
+                  quote: Any, hr: str, reset_on_blank: bool = False,
+                  quote_run: tuple[str, str] | None = None) -> str:
+    """Write the Markdown lite blocks in one dialect: ``heading(level, tokens)``,
+    ``code(lang, lines)``, ``list_prefix(numberer, depth, ordered)`` and
+    ``quote(text)`` shape their blocks; ``quote_run`` wraps each run of quote lines."""
+    out: list[str] = []
+    in_quote = False
+    numberer = _MarkdownListNumberer()
+    for block in _lite_blocks(content):
+        kind = block[0]
+        if kind != "list" and (reset_on_blank or kind != "blank"):
+            numberer.reset()
+        if in_quote and kind != "quote":
+            out.append(quote_run[1])
+            in_quote = False
+        if kind == "blank":
+            out.append("")
+        elif kind == "heading":
+            out.append(heading(block[1], _lite_inline(block[2])))
+        elif kind == "code":
+            out.extend(code(block[1], block[2].split("\n") if block[2] else []))
+        elif kind == "list":
+            out.append(list_prefix(numberer, block[2], block[1]) + _render_with(render, _lite_inline(block[3])))
+        elif kind == "quote":
+            if quote_run and not in_quote:
+                out.append(quote_run[0])
+                in_quote = True
+            out.append(quote(_render_with(render, _lite_inline(block[1]))))
+        elif kind == "hr":
+            out.append(hr)
+        else:
+            out.append(_render_with(render, _lite_inline(block[1])))
+    if in_quote:
+        out.append(quote_run[1])
+    return "\n".join(out) + ("\n" if out else "")
+
+
 # --- Slack mrkdwn -----------------------------------------------------------
 
 def _slack_escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _slack_token(token: tuple[Any, ...]) -> str:
-    kind = token[0]
-    if kind == "text":
-        return _slack_escape(token[1])
-    if kind == "code":
-        return f"`{_slack_escape(token[1])}`"
-    if kind in {"bold", "italic", "strike"}:
-        mark = {"bold": "*", "italic": "_", "strike": "~"}[kind]
-        return mark + _render_with(_slack_token, token[1]) + mark
-    if kind == "link":
-        label = _lite_plain(token[1]).replace("|", "¦")
-        return f"<{token[2]}>" if label == token[2] else f"<{token[2]}|{_slack_escape(label)}>"
-    if kind == "image":
-        return f"<{token[2]}|{_slack_escape(token[1] or token[2])}>"
-    return ""
+def _slack_link(url: str, label: list[tuple[Any, ...]], _render: Any) -> str:
+    text = _lite_plain(label).replace("|", "¦")
+    return f"<{url}>" if text == url else f"<{url}|{_slack_escape(text)}>"
+
+
+def _slack_list_prefix(numberer: _MarkdownListNumberer, depth: int, ordered: bool) -> str:
+    count = numberer.count(depth, ordered)
+    return "    " * depth + (f"{count}. " if ordered else "\u2022 ")
+
+
+_slack_token = _dialect_token(
+    escape=_slack_escape, code=lambda text: f"`{text}`",
+    marks={"bold": ("*", "*"), "italic": ("_", "_"), "strike": ("~", "~")},
+    link=_slack_link, image=lambda url, alt: f"<{url}|{_slack_escape(alt or url)}>",
+)
 
 
 def markdown_to_slack_mrkdwn(content: str) -> str:
@@ -7837,29 +7896,14 @@ def markdown_to_slack_mrkdwn(content: str) -> str:
     bold line, ordered items keep their literal ``N.`` text, and the fence
     language is dropped (all lossy by design).
     """
-    out: list[str] = []
-    numberer = _MarkdownListNumberer()
-    for block in _lite_blocks(content):
-        kind = block[0]
-        if kind not in {"list", "blank"}:
-            numberer.reset()
-        if kind == "blank":
-            out.append("")
-        elif kind == "heading":
-            out.append("*" + _slack_escape(_lite_plain(_lite_inline(block[2]))) + "*")
-        elif kind == "code":
-            out.extend(["```", *[_slack_escape(line) for line in block[2].split("\n")], "```"])
-        elif kind == "list":
-            count = numberer.count(block[2], block[1])
-            bullet = f"{count}. " if block[1] else "\u2022 "
-            out.append("    " * block[2] + bullet + _render_with(_slack_token, _lite_inline(block[3])))
-        elif kind == "quote":
-            out.append("> " + _render_with(_slack_token, _lite_inline(block[1])))
-        elif kind == "hr":
-            out.append("---")
-        else:
-            out.append(_render_with(_slack_token, _lite_inline(block[1])))
-    return "\n".join(out) + ("\n" if out else "")
+    return _lite_dialect(
+        content, _slack_token,
+        heading=lambda _level, tokens: "*" + _slack_escape(_lite_plain(tokens)) + "*",
+        code=lambda _lang, lines: ["```", *[_slack_escape(line) for line in lines or [""]], "```"],
+        list_prefix=_slack_list_prefix,
+        quote=lambda text: "> " + text,
+        hr="---",
+    )
 
 
 _SLACK_CODE_RE = re.compile(r"`([^`\n]+)`")
@@ -8007,21 +8051,18 @@ def markdown_to_chat_messages(content: str) -> list[dict[str, str]]:
 
 # --- Org-mode ---------------------------------------------------------------
 
-def _org_token(token: tuple[Any, ...]) -> str:
-    kind = token[0]
-    if kind == "text":
-        return token[1]
-    if kind == "code":
-        return f"~{token[1]}~"
-    if kind in {"bold", "italic", "strike"}:
-        mark = {"bold": "*", "italic": "/", "strike": "+"}[kind]
-        return mark + _render_with(_org_token, token[1]) + mark
-    if kind == "link":
-        label = _render_with(_org_token, token[1])
-        return f"[[{token[2]}]]" if _lite_plain(token[1]) == token[2] else f"[[{token[2]}][{label}]]"
-    if kind == "image":
-        return f"[[{token[2]}]]"
-    return ""
+_org_token = _dialect_token(
+    code=lambda text: f"~{text}~",
+    marks={"bold": ("*", "*"), "italic": ("/", "/"), "strike": ("+", "+")},
+    link=lambda url, label, render: (f"[[{url}]]" if _lite_plain(label) == url
+                                     else f"[[{url}][{_render_with(render, label)}]]"),
+    image=lambda url, _alt: f"[[{url}]]",
+)
+
+
+def _org_code(lang: str, lines: list[str]) -> list[str]:
+    escaped = ["," + line if line.startswith(("*", "#+", ",*", ",#+")) else line for line in lines]
+    return [("#+BEGIN_SRC " + lang).rstrip(), *escaped, "#+END_SRC"]
 
 
 def markdown_to_org(content: str) -> str:
@@ -8032,39 +8073,15 @@ def markdown_to_org(content: str) -> str:
     fences -> ``#+BEGIN_SRC lang`` (lines starting with ``*`` / ``#+``
     are comma-escaped per Org), ``>`` runs -> ``#+BEGIN_QUOTE``.
     """
-    out: list[str] = []
-    in_quote = False
-    numberer = _MarkdownListNumberer()
-    for block in _lite_blocks(content):
-        kind = block[0]
-        if kind not in {"list", "blank"}:
-            numberer.reset()
-        if in_quote and kind != "quote":
-            out.append("#+END_QUOTE")
-            in_quote = False
-        if kind == "blank":
-            out.append("")
-        elif kind == "heading":
-            out.append("*" * block[1] + " " + _render_with(_org_token, _lite_inline(block[2])))
-        elif kind == "code":
-            out.append(("#+BEGIN_SRC " + block[1]).rstrip())
-            for line in block[2].split("\n") if block[2] else []:
-                out.append("," + line if line.startswith(("*", "#+", ",*", ",#+")) else line)
-            out.append("#+END_SRC")
-        elif kind == "list":
-            out.append(numberer.prefix(block[2], block[1]) + _render_with(_org_token, _lite_inline(block[3])))
-        elif kind == "quote":
-            if not in_quote:
-                out.append("#+BEGIN_QUOTE")
-                in_quote = True
-            out.append(_render_with(_org_token, _lite_inline(block[1])))
-        elif kind == "hr":
-            out.append("-----")
-        else:
-            out.append(_render_with(_org_token, _lite_inline(block[1])))
-    if in_quote:
-        out.append("#+END_QUOTE")
-    return "\n".join(out) + ("\n" if out else "")
+    return _lite_dialect(
+        content, _org_token,
+        heading=lambda level, tokens: "*" * level + " " + _render_with(_org_token, tokens),
+        code=_org_code,
+        list_prefix=_MarkdownListNumberer.prefix,
+        quote=lambda text: text,
+        hr="-----",
+        quote_run=("#+BEGIN_QUOTE", "#+END_QUOTE"),
+    )
 
 
 _ORG_CODE_RE = re.compile(r"(?<![\w~=])[~=](?=\S)([^~=\n]+?)(?<=\S)[~=](?![\w~=])")
@@ -8158,37 +8175,10 @@ def org_to_markdown(content: str) -> str:
 
 # --- MediaWiki / Jira shared list prefixes -----------------------------------
 
-def _wiki_list_prefix(stack: list[str], depth: int, ordered: bool) -> str:
-    del stack[depth:]
-    while len(stack) < depth:
-        stack.append("*")
-    stack.append("#" if ordered else "*")
-    return "".join(stack)
-
-
-def _wiki_markup(content: str, token_fn: Any, rules: dict[str, Any]) -> str:
-    out: list[str] = []
-    stack: list[str] = []
-    for block in _lite_blocks(content):
-        kind = block[0]
-        if kind != "list":
-            stack = []
-        if kind == "blank":
-            out.append("")
-        elif kind == "heading":
-            out.append(rules["heading"](block[1], _render_with(token_fn, _lite_inline(block[2]))))
-        elif kind == "code":
-            out.extend(rules["code"](block[1], block[2].split("\n") if block[2] else []))
-        elif kind == "list":
-            prefix = _wiki_list_prefix(stack, block[2], block[1])
-            out.append(prefix + " " + _render_with(token_fn, _lite_inline(block[3])))
-        elif kind == "quote":
-            out.append(rules["quote"](_render_with(token_fn, _lite_inline(block[1]))))
-        elif kind == "hr":
-            out.append("----")
-        else:
-            out.append(_render_with(token_fn, _lite_inline(block[1])))
-    return "\n".join(out) + ("\n" if out else "")
+def _wiki_list_prefix(numberer: _MarkdownListNumberer, depth: int, ordered: bool) -> str:
+    """MediaWiki/Jira nesting prefix (``*#`` ...): each open level's last kind, ``*`` where none is open."""
+    numberer.count(depth, ordered)
+    return "".join("#" if numberer.counters.get(level, (False,))[0] else "*" for level in range(depth + 1)) + " "
 
 
 def _wiki_list_to_markdown(numberer: _MarkdownListNumberer, prefix: str, text: str) -> str:
@@ -8197,24 +8187,13 @@ def _wiki_list_to_markdown(numberer: _MarkdownListNumberer, prefix: str, text: s
 
 # --- MediaWiki --------------------------------------------------------------
 
-def _mediawiki_token(token: tuple[Any, ...]) -> str:
-    kind = token[0]
-    if kind == "text":
-        return token[1]
-    if kind == "code":
-        return f"<code>{token[1]}</code>"
-    if kind == "bold":
-        return "'''" + _render_with(_mediawiki_token, token[1]) + "'''"
-    if kind == "italic":
-        return "''" + _render_with(_mediawiki_token, token[1]) + "''"
-    if kind == "strike":
-        return "<s>" + _render_with(_mediawiki_token, token[1]) + "</s>"
-    if kind == "link":
-        label = _render_with(_mediawiki_token, token[1])
-        return f"[{token[2]}]" if _lite_plain(token[1]) == token[2] else f"[{token[2]} {label}]"
-    if kind == "image":
-        return f"[{token[2]} {token[1]}]" if token[1] else f"[{token[2]}]"
-    return ""
+_mediawiki_token = _dialect_token(
+    code=lambda text: f"<code>{text}</code>",
+    marks={"bold": ("'''", "'''"), "italic": ("''", "''"), "strike": ("<s>", "</s>")},
+    link=lambda url, label, render: (f"[{url}]" if _lite_plain(label) == url
+                                     else f"[{url} {_render_with(render, label)}]"),
+    image=lambda url, alt: f"[{url} {alt}]" if alt else f"[{url}]",
+)
 
 
 def _mediawiki_code(lang: str, body: list[str]) -> list[str]:
@@ -8234,14 +8213,14 @@ def markdown_to_mediawiki(content: str) -> str:
     Round-trips hold for absolute (http/https/mailto) link URLs; a relative
     link is written but reads back as plain text.
     """
-    return _wiki_markup(
-        content,
-        _mediawiki_token,
-        {
-            "heading": lambda level, text: f"{'=' * level} {text} {'=' * level}",
-            "code": _mediawiki_code,
-            "quote": lambda text: f"<blockquote>{text}</blockquote>",
-        },
+    return _lite_dialect(
+        content, _mediawiki_token,
+        heading=lambda level, tokens: f"{'=' * level} {_render_with(_mediawiki_token, tokens)} {'=' * level}",
+        code=_mediawiki_code,
+        list_prefix=_wiki_list_prefix,
+        quote=lambda text: f"<blockquote>{text}</blockquote>",
+        hr="----",
+        reset_on_blank=True,
     )
 
 
@@ -8324,21 +8303,13 @@ def mediawiki_to_markdown(content: str) -> str:
 
 # --- Jira wiki markup -------------------------------------------------------
 
-def _jira_token(token: tuple[Any, ...]) -> str:
-    kind = token[0]
-    if kind == "text":
-        return token[1]
-    if kind == "code":
-        return "{{" + token[1] + "}}"
-    if kind in {"bold", "italic", "strike"}:
-        mark = {"bold": "*", "italic": "_", "strike": "-"}[kind]
-        return mark + _render_with(_jira_token, token[1]) + mark
-    if kind == "link":
-        label = _render_with(_jira_token, token[1])
-        return f"[{token[2]}]" if _lite_plain(token[1]) == token[2] else f"[{label}|{token[2]}]"
-    if kind == "image":
-        return f"!{token[2]}!"
-    return ""
+_jira_token = _dialect_token(
+    code=lambda text: "{{" + text + "}}",
+    marks={"bold": ("*", "*"), "italic": ("_", "_"), "strike": ("-", "-")},
+    link=lambda url, label, render: (f"[{url}]" if _lite_plain(label) == url
+                                     else f"[{_render_with(render, label)}|{url}]"),
+    image=lambda url, _alt: f"!{url}!",
+)
 
 
 def _jira_code(lang: str, body: list[str]) -> list[str]:
@@ -8355,14 +8326,14 @@ def markdown_to_jira(content: str) -> str:
     Round-trips hold for absolute (http/https/mailto) link URLs; a relative
     link is written but reads back as plain text.
     """
-    return _wiki_markup(
-        content,
-        _jira_token,
-        {
-            "heading": lambda level, text: f"h{level}. {text}",
-            "code": _jira_code,
-            "quote": lambda text: f"bq. {text}",
-        },
+    return _lite_dialect(
+        content, _jira_token,
+        heading=lambda level, tokens: f"h{level}. {_render_with(_jira_token, tokens)}",
+        code=_jira_code,
+        list_prefix=_wiki_list_prefix,
+        quote=lambda text: f"bq. {text}",
+        hr="----",
+        reset_on_blank=True,
     )
 
 
