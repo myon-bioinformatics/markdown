@@ -58,6 +58,7 @@ __all__ = [
     "alert_stylesheet",
     "cards_stylesheet",
     "default_stylesheet",
+    "footnote_stylesheet",
     "mark_units_in_html",
     "span_stylesheet",
     "is_probably_url",
@@ -7230,6 +7231,9 @@ details {
   padding: 0.5em 0.8em;
 }
 summary { cursor: pointer; font-weight: 600; }
+"""
+
+_FOOTNOTE_STYLESHEET = """\
 .footnotes {
   margin-top: 2em;
   padding-top: 0.75em;
@@ -7317,18 +7321,30 @@ def cards_stylesheet() -> str:
     return _CARDS_STYLESHEET
 
 
+def footnote_stylesheet() -> str:
+    """Return compact CSS for ``.footnotes`` HTML from ``markdown_to_html``.
+
+    Part of :func:`default_stylesheet`; embed it alone when a fragment has
+    ``class="footnotes"``::
+
+        <style>{footnote_stylesheet()}</style>
+    """
+    return _FOOTNOTE_STYLESHEET
+
+
 def default_stylesheet() -> str:
     """Return compact CSS for ``markdown_to_html`` output, including alerts.
 
-    Includes :func:`alert_stylesheet` and :func:`cards_stylesheet` plus defaults for tables, blockquotes,
+    Includes :func:`alert_stylesheet`, :func:`cards_stylesheet`, and
+    :func:`footnote_stylesheet` plus defaults for tables, blockquotes,
     fenced/inline code, headings, strikethrough (``del``), task-list
-    checkboxes, ``details``/``summary``, and ``.footnotes``. Stdlib string
+    checkboxes, and ``details``/``summary``. Stdlib string
     only; no external URLs.
     Typical embedding::
 
         html = "<style>" + default_stylesheet() + "</style>\\n" + markdown_to_html(src)
     """
-    return _ALERT_STYLESHEET + _CARDS_STYLESHEET + _DEFAULT_STYLESHEET_REST
+    return _ALERT_STYLESHEET + _CARDS_STYLESHEET + _DEFAULT_STYLESHEET_REST + _FOOTNOTE_STYLESHEET
 
 
 def is_probably_url(value: str) -> bool:

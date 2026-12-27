@@ -748,6 +748,16 @@ def test_cards_stylesheet_is_its_own_sheet_and_the_class_marks_its_use() -> None
     assert "markdown-card" not in md.markdown_to_html(":::details S\nbody\n:::\n\n---\n\ntext\n")
 
 
+def test_footnote_stylesheet_is_its_own_sheet_and_part_of_default() -> None:
+    css = md.footnote_stylesheet()
+    assert "footnote_stylesheet" in md.__all__
+    assert ".footnotes {" in css
+    assert css in md.default_stylesheet()
+    assert md.default_stylesheet().endswith(css)
+    assert css not in md.alert_stylesheet() and css not in md.cards_stylesheet() and css not in md.span_stylesheet()
+    assert css.count("{") == css.count("}") and "url(" not in css and "http" not in css
+
+
 def test_cards_terminal_projection() -> None:
     assert md.markdown_to_terminal(CARDS_SOURCE, color=False) == (
         "▦ 見本（3）\n"
