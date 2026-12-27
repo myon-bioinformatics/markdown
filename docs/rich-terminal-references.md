@@ -2,9 +2,9 @@
 
 `markdown_to_terminal()` and `md-market to-terminal` draw the same rich
 Markdown source with characters: ANSI SGR, OSC 8 links and box-drawing
-tables that also work through a pipe (`color=False`). Two external Rust
-viewers are worth keeping next to that design as references. Neither is a
-dependency, neither is vendored, and neither replaces the renderer here:
+tables that also work through a pipe (`color=False`). Three external Rust
+viewers are worth keeping next to that design as references. None is a
+dependency, none is vendored, and none replaces the renderer here:
 they are interactive viewers, while this repository owns the portable
 Markdown/TOON source and its HTML and character-terminal projections.
 
@@ -12,8 +12,9 @@ Markdown/TOON source and its HTML and character-terminal projections.
 | --- | --- | --- | --- | --- |
 | [mdterm](https://github.com/bahdotsh/mdterm) | Characters in a TUI | MIT | crates.io (`cargo install mdterm`); 2.5.0 recorded 2026-12-27 | A terminal; interactive TUI |
 | [mddog](https://github.com/qu8n/mddog) | Images: real fonts, Mermaid, math and images sent as kitty-graphics strips | MIT (logo excluded) | `brew install mddog`, `cargo install mddog` / `cargo binstall mddog`, install script, Nix; command `mdd`; 2.0.4 recorded 2026-12-27 | macOS/Linux plus a kitty-graphics terminal (Ghostty, iTerm2, kitty, WezTerm, Konsole, …); no Windows |
+| [mdroll](https://github.com/tokuhirom/mdroll) | Characters, with big headings (DECDHL double-height or a kitty-graphics bitmap) and box-drawing Mermaid; images only where the terminal has graphics | MIT | mise (`github:tokuhirom/mdroll`), prebuilt binaries (macOS arm64/x86-64, Linux x86-64/arm64, Windows x86-64), `cargo install --locked --git …`; 0.4.3 recorded 2026-12-27 | Any terminal (WezTerm is the reference); big headings need DECDHL (WezTerm, xterm, foot) or kitty graphics (kitty, ghostty), otherwise colour and weight; inline images need kitty graphics, otherwise alt text |
 
-## Why both are listed
+## Why these are listed
 
 - **mdterm** is the closest external neighbour to `markdown_to_terminal()`:
   the same "draw with characters" route, packaged as a viewer. A
@@ -28,10 +29,27 @@ Markdown/TOON source and its HTML and character-terminal projections.
   character route's strengths (footnote collection, CJK-aligned tables,
   pipe output, meaning preserved as text). Footnote and `:::cards` frame
   rendering in mddog are unverified.
+- **mdroll** is the character route again, but aimed at GitHub parity
+  (GFM tables, task lists, footnotes, alerts, raw HTML, front matter)
+  with headings actually drawn large. Only `flowchart` and
+  `sequenceDiagram` are box-drawn; other Mermaid types go through
+  `mmdc` as a picture where graphics exist, and show as source
+  otherwise — narrower than Mermaid 13's own text output, which covers
+  every built-in diagram type. A same-manuscript trial on 2026-12-27
+  (width 80 columns, pipe output, `--no-color --mermaid text`, built
+  from source at v0.4.3 because the prebuilt Linux x86-64 binary
+  requires glibc 2.43) found: flowchart and sequence diagrams
+  box-drawn with Japanese node, edge and message labels and a diamond
+  decision node; a `pie` chart falling back to source; a CJK-aligned
+  box table; the footnote definition collected at the end with the
+  reference left literal; math shown as its LaTeX source; and a
+  `:::cards` frame left literal. Big headings, inline images and the
+  interactive pager were not verified in that trial (pipe output draws
+  headings at normal size with a rule).
 
 ## Placement note
 
-Both viewers were considered for the MAKIMONO source registry and left
+All three viewers were considered for the MAKIMONO source registry and left
 out: that registry holds providers whose public data is read over GET,
 while these tools execute rendering and hold no data to read. Their
 reference home is here, next to the rich-terminal renderer they are
