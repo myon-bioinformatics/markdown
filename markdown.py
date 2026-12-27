@@ -58,6 +58,7 @@ __all__ = [
     "alert_stylesheet",
     "cards_stylesheet",
     "default_stylesheet",
+    "mark_units_in_html",
     "span_stylesheet",
     "is_probably_url",
     "heading",
@@ -5882,6 +5883,7 @@ def _span_looks(words: str) -> list[tuple[str, str]]:
 
 # 📐 The caller's answer to "is this written text a unit?" (the vocabulary's owner, not this module), or None when off.
 _UNITS: contextvars.ContextVar[Callable[[str], bool] | None] = contextvars.ContextVar("markdown_units", default=None)
+_UNIT_SI: contextvars.ContextVar[Callable[[str, str | None], str | None] | None] = contextvars.ContextVar("markdown_unit_si", default=None)
 _UNIT_TEXT = r"[A-Za-zµμΩÅ°℃℉%‰](?:[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹⁻·⋅/^().-]*[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹^)])?"
 _UNIT_RE = re.compile(
     r"(?P<number>(?<![A-Za-z0-9_.#^])\d[\d,]*(?:\.\d+)?(?:[ ]?×[ ]?10(?:\^[-−]?\d+\^?|[²³¹⁰⁴-⁹⁻]+))?)(?P<gap>[ \u00a0\u2009\u202f]?)"
@@ -5890,18 +5892,34 @@ _UNIT_RE = re.compile(
     rf"|(?:(?<=[ぁ-ヿ㐀-鿿、。])|(?<=[ぁ-ヿ㐀-鿿、。] )|^)(?P<bare>{_UNIT_TEXT})(?=[ ]?[ぁ-ヿ㐀-鿿、。])")
 
 
-def _mark_units(text: str, draw: Callable[[str], str]) -> str:
+def _unit_note(unit: str, number: str | None) -> str:
+    """What the caller's ``unit_si`` writes after a unit (``16.667 m·s⁻¹`` for ``60 km/h``), or '' when it has nothing to add."""
+    said = _UNIT_SI.get()
+    note = said(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit), number) if said is not None else None
+    if note is not None and not isinstance(note, str):
+        raise TypeError("unit_si must return text or None")
+    return (note or "").strip()
+
+
+def _mark_units(text: str, draw: Callable[[str], str], note: Callable[[str], str] | None = None) -> str:
     """``text`` with ``draw(unit)`` in place of each unit: right after a number (``5 kg``, ``1.65 m²``), alone in brackets
     (``密度（kg/m³）``) or between Japanese words (``体重は kg です``; two letters or more, not all capitals: ``PC``, ``M^2`` and
     the quantity ``m`` stay). What counts as a unit is the caller's ``units``. One capital letter needs a space after its number
-    (``2 A``), so ``1F`` and ``3D`` stay words."""
+    (``2 A``), so ``1F`` and ``3D`` stay words. ``note(words)`` draws what ``unit_si`` adds after a unit with its number, or
+    after one standing between words; a unit in brackets takes none (its number is somewhere else)."""
     is_unit = _UNITS.get()
     if is_unit is None:
         return text
 
+    def added(unit: str, number: str | None) -> str:
+        words = _unit_note(unit, number) if note is not None else ""
+        return note(words) if words else ""
+
     def one(match: re.Match[str]) -> str:
         if match["bare"] is not None:
-            return draw(match[0]) if len(match[0]) > 1 and not re.fullmatch("[A-Z][^a-zµμ/]*", match[0]) and is_unit(match[0]) else match[0]
+            if len(match[0]) > 1 and not re.fullmatch("[A-Z][^a-zµμ/]*", match[0]) and is_unit(match[0]):
+                return draw(match[0]) + added(match[0], None)
+            return match[0]
         if match["inside"] is not None:
             unit, before = match["inside"], match["open"]
             accepted = not re.fullmatch("[A-Z]", unit) and is_unit(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit))
@@ -5913,9 +5931,65 @@ def _mark_units(text: str, draw: Callable[[str], str]) -> str:
             if not match["gap"] and re.fullmatch("[A-Z]", unit[:end]):
                 break
             if is_unit(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit[:end])):
-                return match["number"] + match["gap"] + draw(unit[:end]) + unit[end:]
+                return match["number"] + match["gap"] + draw(unit[:end]) + added(unit[:end], match["number"]) + unit[end:]
         return match[0]
     return _UNIT_RE.sub(one, text)
+
+
+_MARKUP_PIECE_RE = re.compile(r"<!--.*?-->|<(script|style|textarea|title|desc)\b[^>]*>.*?</\1\s*>|<[^>]*>", re.S | re.I)
+_MARKUP_VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
+_MARKUP_NO_UNITS = frozenset("code pre kbd samp math select option".split())   # literal text, formulas (their owner marks them), form choices
+
+
+def mark_units_in_html(fragment: str, units: Callable[[str], bool]) -> str:
+    """Trusted HTML or SVG (a figure another owner drew) with its units marked the way ``units=`` marks a sentence's.
+
+    The same places count (after a number, alone in brackets, between Japanese words) and ``units(text)`` says what a
+    unit is. In HTML a unit becomes ``<span class="md-unit">``; inside ``<svg>`` only the text of ``<text>`` is read and a
+    unit becomes ``<tspan class="md-unit" font-weight="bold">``, so it is bold where no stylesheet reaches the drawing.
+    Tags, attributes, comments, ``<script>``, ``<style>``, ``<title>``, ``<desc>``, ``<textarea>``, code, formulas and
+    form choices are left as they are, and so is anything already inside ``md-unit``. Text content is unchanged
+    (``textContent`` reads the same), so a reader or a test of the drawing sees the same words.
+
+    >>> mark_units_in_html('<svg><text x="1">速さ (km/h)</text></svg>', {"km/h"}.__contains__)
+    '<svg><text x="1">速さ (<tspan class="md-unit" font-weight="bold">km/h</tspan>)</text></svg>'
+    """
+    if not isinstance(fragment, str):
+        raise TypeError("mark_units_in_html requires HTML text")
+    if not callable(units):
+        raise ValueError("units requires a callable")
+    out: list[str] = []
+    open_tags: list[tuple[str, bool]] = []   # (name, units are not read inside)
+    token = _UNITS.set(units)
+    try:
+        def words(text: str) -> str:
+            names = [name for name, _closed in open_tags]
+            if not text.strip() or any(closed for _name, closed in open_tags) or ("svg" in names and "text" not in names):
+                return text
+            if "svg" in names:
+                return _mark_units(text, lambda unit: f'<tspan class="md-unit" font-weight="bold">{unit}</tspan>')
+            return _mark_units(text, lambda unit: f'<span class="md-unit">{unit}</span>')
+
+        position = 0
+        for piece in _MARKUP_PIECE_RE.finditer(fragment):
+            out.append(words(fragment[position:piece.start()]))
+            out.append(piece[0])
+            position = piece.end()
+            tag = re.match(r"<(/?)([A-Za-z][\w:-]*)", piece[0]) if piece[1] is None else None
+            if tag is None:
+                continue
+            name = tag[2].lower()
+            if tag[1]:
+                for index in range(len(open_tags) - 1, -1, -1):
+                    if open_tags[index][0] == name:
+                        del open_tags[index:]
+                        break
+            elif name not in _MARKUP_VOID and not piece[0].endswith("/>"):
+                open_tags.append((name, name in _MARKUP_NO_UNITS or bool(re.search(r'class="[^"]*\bmd-unit\b', piece[0]))))
+        out.append(words(fragment[position:]))
+    finally:
+        _UNITS.reset(token)
+    return "".join(out)
 
 
 _INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
@@ -6038,17 +6112,21 @@ _TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdow
 _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
 
 
-def _inline_settings(bracketed_spans: bool, inline_marks: bool, ruby: bool, inline_math: Any, units: Any) -> list[tuple[contextvars.ContextVar, Any]]:
+def _inline_settings(bracketed_spans: bool, inline_marks: bool, ruby: bool, inline_math: Any, units: Any,
+                     unit_si: Any = None) -> list[tuple[contextvars.ContextVar, Any]]:
     """The options that change a line of text, the same for HTML and for the terminal."""
-    for name, given in (("inline_math", inline_math), ("units", units)):
+    for name, given in (("inline_math", inline_math), ("units", units), ("unit_si", unit_si)):
         if given is not None and not callable(given):
             raise ValueError(f"{name} requires a callable")
+    if unit_si is not None and units is None:
+        raise ValueError("unit_si requires units")
     return [(var, value) for var, value in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks), (_RUBY, ruby),
-                                            (_INLINE_MATH, inline_math), (_UNITS, units)) if value]
+                                            (_INLINE_MATH, inline_math), (_UNITS, units), (_UNIT_SI, unit_si)) if value]
 
 
 def markdown_inline_to_html(text: str, *, links: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool = False,
-                            inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None) -> str:
+                            inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None,
+                     unit_si: Callable[[str, str | None], str | None] | None = None) -> str:
     """One line of text as inline HTML with no ``<p>`` around it: a table cell, a label, a list row of another owner's block.
 
     The options are those of :func:`markdown_to_html`; everything else is escaped. ``links=False`` keeps only the words
@@ -6057,7 +6135,7 @@ def markdown_inline_to_html(text: str, *, links: bool = True, bracketed_spans: b
     >>> markdown_inline_to_html("**5** [急ぎ]{red}", bracketed_spans=True)
     '<strong>5</strong> <span class="md-tone-danger">急ぎ</span>'
     """
-    tokens = [(var, var.set(value)) for var, value in _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units)]
+    tokens = [(var, var.set(value)) for var, value in _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units, unit_si)]
     try:
         return _inline_html(text.replace("\x00", "\ufffd"), {}, [], set(), links=links)
     finally:
@@ -6066,13 +6144,14 @@ def markdown_inline_to_html(text: str, *, links: bool = True, bracketed_spans: b
 
 
 def markdown_inline_to_terminal(text: str, *, color: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool = False,
-                                inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None) -> str:
+                                inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None,
+                     unit_si: Callable[[str, str | None], str | None] | None = None) -> str:
     """The terminal counterpart of :func:`markdown_inline_to_html`; ``color=False`` is the plain words.
 
     >>> markdown_inline_to_terminal("**5** [急ぎ]{red}", bracketed_spans=True, color=False)
     '5 急ぎ'
     """
-    tokens = [(var, var.set(value)) for var, value in _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units)]
+    tokens = [(var, var.set(value)) for var, value in _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units, unit_si)]
     try:
         return _terminal_inline(_lite_inline(text, True), color)
     finally:
@@ -6087,7 +6166,8 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
                      captions: bool = False, caption_labels: Mapping[str, str] | None = None,
                      link_label_escapes: bool = False,
                      inline_math: Callable[[str], str | None] | None = None,
-                     units: Callable[[str], bool] | None = None) -> str:
+                     units: Callable[[str], bool] | None = None,
+                     unit_si: Callable[[str, str | None], str | None] | None = None) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -6136,6 +6216,14 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       ``is_unit(text)`` says what a unit is (the vocabulary has its own owner); this module only finds where one
       may stand. One capital letter needs a space after its number, so ``1F`` stays a word. Code spans, links,
       images and formulas are untouched. ``[滴/分]{unit}`` marks one that ``is_unit`` does not know.
+      What a ``fence_renderers`` renderer drew is read the same way (``mark_units_in_html``): the units in a figure's
+      labels are marked too, ``<tspan class="md-unit" font-weight="bold">`` inside an SVG's ``<text>``.
+    - ``unit_si=si_base`` (with ``units``): after a unit with its number, or one standing between words, comes what the
+      caller's ``si_base(unit, number)`` says it is in SI base units, small and in brackets:
+      ``60 km/h`` → ``60 <span class="md-unit">km/h</span><small class="md-unit-si">（≈ 16.667 m·s⁻¹）</small>``.
+      ``None`` adds nothing (a unit already written in base units, a count). ``number`` is the number as written, or
+      ``None``. A unit in brackets takes no note, and neither does a figure's label. The conversion has its own owner;
+      this module only places the words.
     - ``abbreviations=True``: a line ``*[HTML]: HyperText Markup Language``
       (at the start of the line, outside fenced code, anywhere in the
       document) defines an abbreviation and is removed from the output; every
@@ -6344,13 +6432,20 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
+    if units is not None and callable(units):   # 🖍️ a drawing's units stand out like the sentence's around it
+        def marked(renderer: Callable[[str], str]) -> Callable[[str], str]:
+            def draw(body: str) -> str:
+                drawn = renderer(body)
+                return mark_units_in_html(drawn, units) if isinstance(drawn, str) else drawn
+            return draw
+        renderers = {language: marked(renderer) for language, renderer in renderers.items()}
     if heading_ids and attr_list:
         raise ValueError("heading_ids cannot be combined with attr_list")
     if caption_labels is not None and not captions:
         raise ValueError("caption_labels requires captions=True")
     # One setting per option for the whole document: alert bodies and the Markdown runs between raw HTML blocks
     # render again under the same settings.
-    settings = _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units) + [
+    settings = _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units, unit_si) + [
         (var, True) for var, on in ((_LINK_LABEL_ESCAPES, link_label_escapes), (_IMAGE_FIGURES, image_figures),
                                     (_TABLE_ALIGNMENT, table_alignment), (_DEFINITION_LISTS, definition_lists)) if on]
     if captions:
@@ -6437,7 +6532,9 @@ def _inline_html(text: str, footnote_defs: dict[str, str], footnote_order: list[
         def unit_html(unit: str) -> str:
             shown = _escape_html_text(unit)
             return stash(f'<span class="md-unit">{re.sub(r"\^([^\s^]+)\^", r"<sup>\1</sup>", shown) if _INLINE_MARKS.get() else shown}</span>')
-        text = "".join(part if index % 2 else _mark_units(part, unit_html) for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
+        def si_html(words: str) -> str:
+            return stash(f'<small class="md-unit-si">（{_escape_html_text(words)}）</small>')
+        text = "".join(part if index % 2 else _mark_units(part, unit_html, si_html) for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
     defined = _ABBREVIATIONS.get()
     if defined is not None:
         pattern, titles = defined
@@ -7135,6 +7232,7 @@ _SPAN_STYLESHEET = ("".join(f"{rule} {{ --md-tone: {light}; }}\n" for rule, (lig
                     + "}\n") + """\
 [class*="md-tone-"], .md-unit { color: var(--md-tone); }
 .md-bold, .md-unit { font-weight: 700; }
+.md-unit-si { font-size: 0.8em; font-weight: 400; }
 .md-underline { text-decoration: underline; text-underline-offset: 0.2em; }
 .md-large { font-size: 1.25em; }
 .md-small { font-size: 0.85em; }
@@ -8038,7 +8136,8 @@ def _terminal_inline(
         kind = token[0]
         if kind == "text":
             parts.append(_mark_units(_terminal_text(token[1], footnotes),
-                                     lambda unit: _terminal_sgr(unit, _SPAN_WORDS["unit"][1], color)))
+                                     lambda unit: _terminal_sgr(unit, _SPAN_WORDS["unit"][1], color),
+                                     lambda words: _terminal_sgr(f"（{words}）", "2", color)))
         elif kind == "span":   # a badge keeps its edges where there is no color
             looks = _span_looks(token[2])
             inner = _terminal_inline(token[1], color, footnotes)
@@ -8111,7 +8210,8 @@ def _terminal_table(
 def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
                          fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                          inline_math: Callable[[str], str | None] | None = None, bracketed_spans: bool = False,
-                         inline_marks: bool = False, ruby: bool = False, units: Callable[[str], bool] | None = None) -> str:
+                         inline_marks: bool = False, ruby: bool = False, units: Callable[[str], bool] | None = None,
+                     unit_si: Callable[[str, str | None], str | None] | None = None) -> str:
     """Render the Markdown lite subset for a rich terminal (one-way).
 
     The terminal counterpart of ``markdown_to_html``: headings get ANSI
@@ -8167,7 +8267,7 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
-    settings = _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units)
+    settings = _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units, unit_si)
     kept, defs = _collect_footnote_definitions(content.splitlines(), [])
     footnotes: dict[str, Any] = {"defs": defs, "order": []}
     tokens = [(var, var.set(value)) for var, value in settings]
