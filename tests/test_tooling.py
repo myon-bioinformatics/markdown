@@ -41,7 +41,7 @@ class FrontendNanoTests(unittest.TestCase):
         groups = project['dependency-groups']
         self.assertEqual(groups['frontend-gradio'], ['gradio>=6.30.0'])
         self.assertEqual(groups['frontend-streamlit'], ['streamlit>=1.66.0'])
-        self.assertEqual(groups['frontend-browser'], ['playwright>=1.64.0'])
+        self.assertEqual(groups['frontend-browser'], ['playwright>=1.66.1'])
         self.assertNotIn('frontend', groups)
         lock = tomllib.loads((ROOT / 'uv.lock').read_text())
         package = next(p for p in lock['package'] if p['name'] == 'md-market')
