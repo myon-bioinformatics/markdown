@@ -6842,6 +6842,8 @@ _CARDS_STYLESHEET = """\
 .markdown-card pre { max-width: 100%; overflow-x: auto; }
 .markdown-card-count { margin: 8px 0 0; text-align: center; font-size: .875em; opacity: .8; }
 .markdown-card-source { margin: 0 0 8px; font-size: .875em; opacity: .8; }
+.markdown-card-written { max-block-size: min(48vh, 400px); } /* the notation never makes the row taller than its figures need */
+.markdown-cards { position: relative; } /* containing block: an absolutely placed child of an off-screen card is clipped with the row */
 .markdown-cards { scroll-marker-group: after; }
 .markdown-cards:has(> .markdown-card:only-child) { scroll-marker-group: none; }
 .markdown-cards::scroll-button(inline-start) { content: "◀" / "前のカード"; }
