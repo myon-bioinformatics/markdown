@@ -73,6 +73,7 @@ __all__ = [
     "task_list",
     "details",
     "cards",
+    "samples",
     "footnote_ref",
     "footnote",
     "code_block",
@@ -206,6 +207,10 @@ SUPPORTED = {
         ":::cards label containers in markdown_to_html (cards separated by an unfenced --- line -> one "
         "<div class=\"markdown-cards\"> row of <section class=\"markdown-card\">, each with its ▦ n / N place; "
         "swapped sideways by CSS scroll-snap from cards_stylesheet(), no script; html_to_markdown restores the container)",
+        ":::samples label containers in markdown_to_html (:::cards, plus after every card with a fence that the caller's "
+        "fence_renderers drew one <section class=\"markdown-card markdown-card-written\"> card showing those fences "
+        "as written under ✍ language; the row is <div class=\"markdown-cards markdown-samples\">; "
+        "html_to_markdown restores the container and drops the written cards)",
         "GFM/Pandoc-like footnotes in markdown_to_html "
         "([^id] refs + [^id]: definitions -> <sup><a> + <section class=\"footnotes\">)",
         "simple HTML <table> in html_to_markdown (GFM pipe table; headerless rows use an empty header)",
@@ -233,6 +238,7 @@ SUPPORTED = {
         "bullet_list / numbered_list / task_item / task_list",
         "details (Zenn :::details summary / body; markdown_to_html -> <details><summary>)",
         "cards (:::cards label / bodies joined by ---; markdown_to_html -> one sideways row of cards)",
+        "samples (:::samples label / bodies joined by ---; a card whose fence is drawn is followed by its source card)",
         "footnote_ref / footnote ([^id] inline ref and [^id]: definition)",
         "inline_code / code_block / json_block",
         "mermaid_block / extract_mermaid_blocks (opaque Mermaid source only; no parsing/rendering)",
@@ -248,6 +254,7 @@ SUPPORTED = {
         "fence_renderers, the same hook as markdown_to_html (e.g. ascii_artist figures as text); "
         "footnotes collected at the end, :::details as ▸ summary + indented body, "
         ":::cards as ▦ label（N） + ── n / N ── per card with the body indented, "
+        ":::samples the same with ── n / N ✍ language ── + the fence as code after a card whose fence was drawn, "
         "inline/display math as plain-text approximations), Markdown -> plain text (markers dropped, "
         "links as words (url), fenced code kept)",
         "dialects: Markdown <-> Slack mrkdwn / Org-mode / MediaWiki / Jira wiki on the markdown lite "
@@ -282,9 +289,9 @@ UNSUPPORTED = {
         "numbered-list task items (1. [ ] stays ordinary <li> text; only -/*/ + markers are tasks)",
         "raw HTML <details> in Markdown (escaped, not passed through; use details() / :::details)",
         "nested :::details / ::::details containers (the first ::: closes the block)",
-        "nested :::cards / :::details inside :::cards (the first ::: closes the row; "
+        "nested :::cards / :::samples / :::details inside :::cards or :::samples (the first ::: closes the row; "
         "card bodies are ordinary block Markdown, as in :::details)",
-        ":::note / :::message inside :::details or :::cards (their closing ::: would close the container; "
+        ":::note / :::message inside :::details, :::cards or :::samples (their closing ::: would close the container; "
         "the opener stays text there, use > [!NOTE])",
         "footnote lazy continuation (unindented wrapping stays a new paragraph; "
         "only 2+ space / tab indented continuation is kept). Unused definitions are "
@@ -399,12 +406,13 @@ _DETAILS_OPEN_RE = re.compile(
     re.IGNORECASE,
 )
 _CARDS_OPEN_RE = re.compile(
-    r"^\s{0,3}:::cards(?:[ \t]+(.*))?\s*$",
+    r"^\s{0,3}:::(cards|samples)(?:[ \t]+(.*))?\s*$",
     re.IGNORECASE,
 )
 _CARDS_SPLIT_RE = re.compile(r"^\s*-{3,}\s*$")
 _COLON_CONTAINER_CLOSE_RE = re.compile(r"^\s{0,3}:::\s*$")
-_CARDS_DEFAULT_LABEL = "カード"  # the row's accessible name when the author gave none; html_to_markdown reads it back as no label
+# The row's accessible name when the author gave none, by container; html_to_markdown reads it back as no label.
+_CARDS_DEFAULT_LABEL = {"cards": "カード", "samples": "見本"}
 _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]\s]+)\]:[ \t]?(.*)$")
 _FOOTNOTE_CONT_RE = re.compile(r"^(?: {2,}|\t)(.*)$")
 _FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]\s]+)\]")
@@ -1146,7 +1154,7 @@ def _skip_fence(lines: list[str], i: int) -> int:
 
 
 def _details_span_end(lines: list[str], start: int) -> int:
-    """Index after the ``:::details`` or ``:::cards`` container opened at ``start`` (only an unfenced ``:::`` closes it)."""
+    """Index after the ``:::details``, ``:::cards`` or ``:::samples`` container opened at ``start`` (only an unfenced ``:::`` closes it)."""
     i = start + 1
     while i < len(lines):
         if _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
@@ -2042,8 +2050,25 @@ def cards(items: Iterable[str], label: str = "") -> str:
     quotes, fenced code with the caller's ``fence_renderers``). Empty items are dropped; nesting is unsupported (the first
     ``:::`` closes the row), and a ``---`` line outside a fence always starts the next card.
     """
+    return _cards_source("cards", items, label)
+
+
+def samples(items: Iterable[str], label: str = "") -> str:
+    """Build one row of sample cards (``:::samples``): :func:`cards`, and a drawn figure is followed by its source.
+
+    Where ``markdown_to_html()`` draws a fence of a card with the caller's ``fence_renderers``, the next card of
+    the row (``<section class="markdown-card markdown-card-written">``) shows that fence as written under
+    ``✍ language``, so the figure and the notation that made it share one display area. The row is
+    ``<div class="markdown-cards markdown-samples">`` and :func:`cards_stylesheet` styles it. A card without a
+    drawn fence gets no source card; without renderers the row is ``:::cards``. ``html_to_markdown()`` restores
+    the container and drops the source cards (they are derived).
+    """
+    return _cards_source("samples", items, label)
+
+
+def _cards_source(kind: str, items: Iterable[str], label: str) -> str:
     label_line = str(label).replace("\n", " ").strip()
-    opener = f":::cards {label_line}" if label_line else ":::cards"
+    opener = f":::{kind} {label_line}" if label_line else f":::{kind}"
     bodies = [text.strip("\n") for text in (str(item) for item in items) if text.strip()]
     if not bodies:
         return f"{opener}\n:::\n"
@@ -4236,8 +4261,13 @@ def _sanitize_url_scheme(value: str) -> str:
 
 
 def _is_cards_row(tag: str, class_value: str | None) -> bool:
-    """A ``:::cards`` row as ``markdown_to_html`` writes it: the one ``<div>`` the lightweight DOM keeps."""
+    """A ``:::cards`` / ``:::samples`` row as ``markdown_to_html`` writes it: the one ``<div>`` the lightweight DOM keeps."""
     return tag == "div" and "markdown-cards" in (class_value or "").split()
+
+
+def _cards_row_kind(class_value: str | None) -> str:
+    """The container a row's ``<div>`` came from: ``samples`` with ``markdown-samples``, else ``cards``."""
+    return "samples" if "markdown-samples" in (class_value or "").split() else "cards"
 
 
 def _dom_sanitize_attrs(tag: str, attrs: list[tuple[str, str | None]]) -> dict[str, str]:
@@ -4552,8 +4582,10 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
                 said("text", [HtmlNode("text", text=":::")])
             elif _is_cards_row(node.tag, node.attrs.get("class")):  # a :::cards row: its lines as typed, each card's body as blocks
                 label = node.attrs.get("aria-label", "")
-                said("text", [HtmlNode("text", text=":::cards " + ("" if label == _CARDS_DEFAULT_LABEL else label))])
-                for number, card in enumerate(child for child in node.children if child.tag == "section"):
+                row_kind = _cards_row_kind(node.attrs.get("class"))
+                said("text", [HtmlNode("text", text=f":::{row_kind} " + ("" if label == _CARDS_DEFAULT_LABEL[row_kind] else label))])
+                for number, card in enumerate(child for child in node.children if child.tag == "section"
+                                              and "markdown-card-written" not in child.attrs.get("class", "")):  # derived
                     if number:
                         said("text", [HtmlNode("text", text="---")])
                     walk([child for child in card.children if "markdown-card-count" not in child.attrs.get("class", "")], kind)
@@ -4769,9 +4801,10 @@ class _HTMLToMarkdownParser(HTMLParser):
             row = self._cards_stack[-1] if self._cards_stack else None
             if _is_cards_row(tag, attr.get("class")):
                 self._cards_stack.append({"depth": len(self._open_tags), "start": len(self.parts), "cards": [],
+                                          "kind": _cards_row_kind(attr.get("class")),
                                           "label": " ".join(attr.get("aria-label", "").split())})
             elif row is not None and tag == "section" and "markdown-card" in classes and "card" not in row:
-                row["card"] = (len(self._open_tags), len(self.parts))
+                row["card"] = (len(self._open_tags), len(self.parts), "markdown-card-written" in classes)
             elif row is not None and tag == "p" and "markdown-card-count" in classes and "card" in row:
                 row["count"] = (len(self._open_tags), len(self.parts))
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
@@ -4888,17 +4921,18 @@ class _HTMLToMarkdownParser(HTMLParser):
                 current["summary_start"] = len(self.parts)
 
     def _close_cards(self) -> None:
-        """Close what the tag that just ended held of a ``:::cards`` row: the count line (dropped), a card, the row."""
+        """Close what the tag that just ended held of a ``:::cards`` / ``:::samples`` row: the count line (dropped), a card
+        (a written card, derived from its figure card, is dropped), the row."""
         while self._cards_stack:
             row = self._cards_stack[-1]
             depth = len(self._open_tags)
             if "count" in row and row["count"][0] > depth:
                 del self.parts[row.pop("count")[1]:]
             if "card" in row and row["card"][0] > depth:
-                start = row.pop("card")[1]
+                _depth, start, written = row.pop("card")
                 body = _collapse_blank_runs("".join(self.parts[start:]), 1).strip()
                 del self.parts[start:]
-                if body:
+                if body and not written:
                     row["cards"].append(body)
             if row["depth"] <= depth:
                 return
@@ -4906,9 +4940,9 @@ class _HTMLToMarkdownParser(HTMLParser):
             loose = _collapse_blank_runs("".join(self.parts[row["start"]:]), 1).strip()  # text outside any card
             del self.parts[row["start"]:]
             bodies = [*row["cards"], *([loose] if loose else [])]
-            label = "" if row["label"] == _CARDS_DEFAULT_LABEL else row["label"]
+            label = "" if row["label"] == _CARDS_DEFAULT_LABEL[row["kind"]] else row["label"]
             if bodies:
-                self._emit("\n\n" + cards(bodies, label) + "\n")
+                self._emit("\n\n" + _cards_source(row["kind"], bodies, label) + "\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -5250,11 +5284,16 @@ def _details_open_summary(line: str) -> str | None:
 
 
 def _cards_open_label(line: str) -> str | None:
-    """Return the label text (possibly empty) if ``line`` opens a ``:::cards`` row."""
+    """Return the label text (possibly empty) if ``line`` opens a ``:::cards`` or ``:::samples`` row."""
     match = _CARDS_OPEN_RE.match(line)
     if not match:
         return None
-    return (match.group(1) or "").strip()
+    return (match.group(2) or "").strip()
+
+
+def _cards_open_kind(line: str) -> str:
+    """``cards`` or ``samples`` for a line that :func:`_cards_open_label` reads as a row opener."""
+    return _CARDS_OPEN_RE.match(line).group(1).lower()
 
 
 def _footnote_slug(ident: str) -> str:
@@ -5391,24 +5430,56 @@ def _consume_cards(
     lines: list[str],
     start: int,
     label: str,
-    render_body: Callable[[list[str]], list[str]],
+    render_body: Callable[..., list[str]],
+    kind: str = "cards",
 ) -> tuple[str, int]:
     """``:::cards`` as one sideways row: a card per run between unfenced ``---`` lines, empty runs dropped.
 
     Each card says its place (``▦ n / N``) when there is more than one; a row without cards renders nothing.
+    ``:::samples`` (``kind``) is the same row, and every card with a fence that a fence renderer drew is followed by
+    a written card: those fences as ordinary code blocks under ``✍ language``, with a place of its own.
     """
     bodies, i = _container_bodies(lines, start, split=True)
-    shown = [body for body in map(render_body, bodies) if body]
+    shown: list[tuple[str, list[str]]] = []
+    for lines_of_card in bodies:
+        drawn: list[tuple[str, str]] = []  # (language, source) of each fence a renderer drew, as render_body met them
+        body = render_body(lines_of_card, drawn) if kind == "samples" else render_body(lines_of_card)
+        if not body:
+            continue
+        shown.append(("", body))
+        if drawn:
+            languages = "・".join(dict.fromkeys(language for language, _source in drawn))
+            shown.append((" markdown-card-written", [f'<p class="markdown-card-source">✍ {html_module.escape(languages)}</p>',
+                                                     *(_code_block_html(language, source) for language, source in drawn)]))
     if not shown:
         return "", i
-    name = html_module.escape(label or _CARDS_DEFAULT_LABEL, quote=True)
-    parts = [f'<div class="markdown-cards" role="group" aria-label="{name}" tabindex="0">']
-    for number, body in enumerate(shown, 1):
+    name = html_module.escape(label or _CARDS_DEFAULT_LABEL[kind], quote=True)
+    row_class = "markdown-cards markdown-samples" if kind == "samples" else "markdown-cards"
+    parts = [f'<div class="{row_class}" role="group" aria-label="{name}" tabindex="0">']
+    for number, (written, body) in enumerate(shown, 1):
         place = f"{number} / {len(shown)}"
         count = [f'<p class="markdown-card-count">▦ {place}</p>'] if len(shown) > 1 else []
-        parts.append(f'<section class="markdown-card" aria-label="{place}">' + "\n".join([*body, *count]) + "</section>")
+        parts.append(f'<section class="markdown-card{written}" aria-label="{place}">' + "\n".join([*body, *count]) + "</section>")
     parts.append("</div>")
     return "\n".join(parts), i
+
+
+def _code_block_html(lang: str, source: str) -> str:
+    """A fenced code block as ``markdown_to_html`` writes it when no renderer draws the fence."""
+    cls = f' class="language-{html_module.escape(lang)}"' if lang else ""
+    return f"<pre><code{cls}>{_escape_html_text(source)}\n</code></pre>"
+
+
+def _recording_renderers(renderers: Mapping[str, Callable[[str], Any]], drawn: list[tuple[str, str]]) -> dict[str, Callable[[str], Any]]:
+    """``renderers`` that also note in ``drawn`` the ``(language, source)`` of every fence they drew (returned text for)."""
+    def recording(language: str, renderer: Callable[[str], Any]) -> Callable[[str], Any]:
+        def render(source: str) -> Any:
+            rendered = renderer(source)
+            if isinstance(rendered, str):
+                drawn.append((language, source))
+            return rendered
+        return render
+    return {language: recording(language, renderer) for language, renderer in renderers.items()}
 
 
 def _alert_aside_html(
@@ -6045,7 +6116,10 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       closes the container, so containers do not nest and ``:::note`` /
       ``:::message`` openers stay text inside it. Raw HTML ``<details>``
       stays escaped. ``:::cards`` bodies follow the same contract, one per run
-      between unfenced ``---`` lines.
+      between unfenced ``---`` lines. ``:::samples`` is ``:::cards`` whose
+      row is ``<div class="markdown-cards markdown-samples">`` and where a card
+      with a fence that ``fence_renderers`` drew is followed by a card
+      (``markdown-card markdown-card-written``) showing that fence as written.
     - Ordinary ``>`` lines that are not an alert opener become
       ``<blockquote>`` (multi-line; blank ``>`` lines split paragraphs).
       Nested block constructs inside the quote are not parsed.
@@ -6153,9 +6227,12 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
     i = 0
     in_list: str | None = None
 
-    def render_body(body: list[str]) -> list[str]:
-        """A container body as blocks of this document (same fence renderers, options and footnotes)."""
-        html = _markdown_to_html_run("\n".join(body), renderers, None, (footnote_defs, footnote_order, footnote_ref_seen, True))
+    def render_body(body: list[str], drawn: list[tuple[str, str]] | None = None) -> list[str]:
+        """A container body as blocks of this document (same fence renderers, options and footnotes).
+
+        ``drawn`` (``:::samples``) receives the language and source of each fence that a renderer drew."""
+        html = _markdown_to_html_run("\n".join(body), renderers if drawn is None else _recording_renderers(renderers, drawn),
+                                     None, (footnote_defs, footnote_order, footnote_ref_seen, True))
         return [html.removesuffix("\n")] if html else []
 
     def render_alert_body(body: str) -> str:
@@ -6381,9 +6458,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
                     i += 1
                 out.append(rendered)
             else:
-                code = _escape_html_text("\n".join(body))
-                cls = f' class="language-{html_module.escape(lang)}"' if lang else ""
-                out.append(f"<pre><code{cls}>{code}\n</code></pre>")
+                out.append(_code_block_html(lang, "\n".join(body)))
             i += 1
             continue
 
@@ -6454,7 +6529,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         cards_label = _cards_open_label(line) if colon_open(line) else None
         if cards_label is not None:
             close_list()
-            html, i = _consume_cards(lines, i, cards_label, render_body)
+            html, i = _consume_cards(lines, i, cards_label, render_body, _cards_open_kind(line))
             if html:
                 out.append(html)
             continue
@@ -6766,6 +6841,7 @@ _CARDS_STYLESHEET = """\
 .markdown-card > :first-child { margin-top: 0; }
 .markdown-card pre { max-width: 100%; overflow-x: auto; }
 .markdown-card-count { margin: 8px 0 0; text-align: center; font-size: .875em; opacity: .8; }
+.markdown-card-source { margin: 0 0 8px; font-size: .875em; opacity: .8; }
 .markdown-cards { scroll-marker-group: after; }
 .markdown-cards:has(> .markdown-card:only-child) { scroll-marker-group: none; }
 .markdown-cards::scroll-button(inline-start) { content: "◀" / "前のカード"; }
@@ -6929,6 +7005,8 @@ def cards_stylesheet() -> str:
     Where the browser draws CSS scroll buttons and markers (``::scroll-button``, ``::scroll-marker``), the row
     also gets ◀ ▶ buttons and one dot per card, still with no script; other browsers skip those rules and
     keep the swipe, wheel and keys.
+    A ``:::samples`` row (``.markdown-samples``) is the same row; ``.markdown-card-source`` is the ``✍ language``
+    line of its written cards.
     A card is at most ``min(72vh, 640px)`` tall and scrolls inside itself, so the page stays about one card
     high; print shows every card in full. The border follows the text color, so it reads on light and dark
     pages; ``--md-card-border`` and ``--md-card-background`` override it. Pixel sizes are multiples of 8.
@@ -7837,7 +7915,9 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
     ``▸ summary`` line with the body indented (the HTML side keeps the
     standard ``<details>``/``<summary>``). ``:::cards`` rows become a
     ``▦ label（N）`` line, then every card under ``── n / N ──`` with its
-    body indented (the HTML side shows one card and scrolls sideways). Inline/display math
+    body indented (the HTML side shows one card and scrolls sideways); in a
+    ``:::samples`` row a card whose fence a renderer drew is followed by
+    ``── n / N ✍ language ──`` and that fence as code. Inline/display math
     (``$...$``, ``$$...$$``, ``\\(...\\)``) and ``latex``/``mathml``
     fences get a plain-text approximation (TeX symbols, ``(a)/(b)``
     fractions, ``√(...)``).
@@ -7905,6 +7985,12 @@ def _terminal_block_source(block: tuple[Any, ...]) -> str:
     return block[1]
 
 
+def _terminal_code(lang: str, body: str, color: bool) -> list[str]:
+    """A fence that nothing draws: its lines behind ``│``, under ``┌─ language`` when it names one."""
+    lines = ["│ " + _terminal_clean(line) for line in body.split("\n")]
+    return [_terminal_sgr(f"┌─ {lang}", "2", color), *lines, _terminal_sgr("└─", "2", color)] if lang else lines
+
+
 def _terminal_render(
     content: str, color: bool, width: int, renderers: Mapping[str, Callable[[str], str]],
     footnotes: dict[str, Any],
@@ -7946,11 +8032,7 @@ def _terminal_render(
                 out.append("    " + _terminal_clean(" ".join(text.split())))
                 index += 1
                 continue
-            if lang:
-                out.append(_terminal_sgr(f"┌─ {lang}", "2", color))
-            out.extend("│ " + _terminal_clean(line) for line in body.split("\n"))
-            if lang:
-                out.append(_terminal_sgr("└─", "2", color))
+            out.extend(_terminal_code(lang, body, color))
         elif kind == "list":
             ordered, depth, text = block[1], block[2], block[3]
             task = _TASK_ITEM_RE.match(text)
@@ -7987,6 +8069,7 @@ def _terminal_render(
             out.extend("  " + line if line else "" for line in body)
         elif kind == "para" and _cards_open_label(block[1]) is not None:
             label = _terminal_inline(_lite_inline(_cards_open_label(block[1]) or ""), color, footnotes)
+            samples_row = _cards_open_kind(block[1]) == "samples"
             decks: list[list[str]] = [[]]
             index += 1
             while index < len(blocks):
@@ -7997,14 +8080,23 @@ def _terminal_render(
                 else:
                     decks[-1].append(_terminal_block_source(blocks[index]))
                 index += 1
-            shown = [deck for deck in decks if "".join(deck).strip()]
+            shown: list[tuple[str, list[str]]] = []  # (what the card's rule says after its place, its lines)
+            for deck in decks:
+                if not "".join(deck).strip():
+                    continue
+                drawn: list[tuple[str, str]] = []  # a :::samples card: the fences a renderer drew (returned text for)
+                shown.append(("", _terminal_render("\n".join(deck), color, max(8, width - 2),  # the body is indented by two
+                                                   _recording_renderers(renderers, drawn) if samples_row else renderers, footnotes)))
+                if drawn:
+                    languages = "・".join(dict.fromkeys(language for language, _source in drawn))
+                    shown.append((f" ✍ {languages}", [line for language, source in drawn
+                                                       for line in _terminal_code(language, source, color)]))
             if shown:
                 out.append(_terminal_sgr(f"▦ {label}（{len(shown)}）" if label else f"▦（{len(shown)}）", "1", color))
-            for number, deck in enumerate(shown, 1):
+            for number, (written, body) in enumerate(shown, 1):
                 if number > 1:
                     out.append("")
-                out.append(_terminal_sgr(f"── {number} / {len(shown)} ──", "2", color))
-                body = _terminal_render("\n".join(deck), color, max(8, width - 2), renderers, footnotes)
+                out.append(_terminal_sgr(f"── {number} / {len(shown)}{written} ──", "2", color))
                 out.extend("  " + line if line else "" for line in body)
         else:
             lines = [block[1]]
