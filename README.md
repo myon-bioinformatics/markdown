@@ -750,9 +750,14 @@ and the boundary with the full pytest suite.
 uv tool install .
 md-market --help
 printf '# Hello\n' | md-market to-html
+printf '# Hello\n' | md-market to-terminal
 ```
 
-`md-market` supports `inventory`, `to-html`, `to-markdown`, and `toc`. Input is
+`md-market` supports `inventory`, `to-html`, `to-terminal`, `to-markdown`, and
+`toc`, so the same rich Markdown source renders to HTML or to a rich terminal
+(through olnm: `olnm markdown to-html FILE` / `olnm markdown to-terminal FILE`).
+`to-terminal` takes `--width N` (default 80) and `--color` / `--no-color`
+(default: colour on a tty, plain layout through a pipe). Input is
 UTF-8 from stdin or an optional filename; output goes to stdout.
 Use `uvx --from 'git+https://github.com/myon-bioinformatics/markdown.git@main' md-market --help`
 for one-time use, or `uv add /absolute/path/to/markdown` for Python imports.
