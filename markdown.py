@@ -9135,13 +9135,20 @@ def _main(argv=None) -> int:
     """Small stdio entry point for uv tools; library functions remain reusable."""
     parser = argparse.ArgumentParser(description="Stdlib-only Markdown helpers")
     parser.add_argument("operation", nargs="?", default="inventory",
-                        choices=("inventory", "to-html", "to-markdown", "toc"),help="what to do with the input (default: %(default)s)")
+                        choices=("inventory", "to-html", "to-terminal", "to-markdown", "toc"),help="what to do with the input (default: inventory)")
     parser.add_argument("path", nargs="?", default="-", help="UTF-8 input file, or - for stdin")
-    args = parser.parse_args(argv)
+    parser.add_argument("--width", type=int, default=80,
+                        help="terminal width for to-terminal (default: 80)")
+    parser.add_argument("--color", action=argparse.BooleanOptionalAction, default=None,
+                        help="ANSI colour for to-terminal (default: on for a tty, off for a pipe)")
+    args = parser.parse_intermixed_args(argv)
     try:
         content = sys.stdin.read() if args.path == "-" else Path(args.path).read_text(encoding="utf-8")
         if args.operation == "inventory":
             output = json.dumps(inventory(content), ensure_ascii=False, indent=2)
+        elif args.operation == "to-terminal":
+            color = sys.stdout.isatty() if args.color is None else args.color
+            output = markdown_to_terminal(content, color=color, width=args.width)
         else:
             transform = {"to-html": markdown_to_html, "to-markdown": html_to_markdown, "toc": table_of_contents}[args.operation]
             output = transform(content)

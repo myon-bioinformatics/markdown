@@ -767,6 +767,19 @@ class StdioCli(unittest.TestCase):
   self.assertIn('<h1',result.stdout)
   self.assertIn('Hello',result.stdout)
   self.assertEqual(self.run_cli('to-html','/path/that/does/not/exist').returncode,2)
+ def test_to_terminal_stdin_pipe_is_plain_and_color_forces_ansi(self):
+  source='# Hello\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n'
+  result=self.run_cli('to-terminal',input=source)
+  self.assertEqual(result.returncode,0,result.stderr)
+  self.assertIn('Hello',result.stdout)
+  self.assertIn('┌',result.stdout)
+  self.assertNotIn('\x1b[',result.stdout)
+  colored=self.run_cli('to-terminal','--color',input=source)
+  self.assertEqual(colored.returncode,0,colored.stderr)
+  self.assertIn('\x1b[',colored.stdout)
+  self.assertEqual(self.run_cli('to-terminal','--width','10',input=source).returncode,2)
+  from_file=self.run_cli('to-terminal','--no-color',str(ROOT/'LICENSE'))
+  self.assertEqual(from_file.returncode,0,from_file.stderr)
  def test_invalid_operation(self):
   result=self.run_cli('invalid')
   self.assertEqual(result.returncode,2)
