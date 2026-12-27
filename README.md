@@ -818,6 +818,10 @@ Use `uvx --from 'git+https://github.com/myon-bioinformatics/markdown.git@main' m
 for one-time use, or `uv add /absolute/path/to/markdown` for Python imports.
 Replace main with a reviewed full SHA for reproducibility. No frontend dependencies are installed.
 
+External character- and image-route terminal viewers (mdterm, mddog) are
+kept as references, not dependencies: see
+[rich-terminal references](docs/rich-terminal-references.md).
+
 ## Slotted internal scanner records
 
 The private frozen `_ScannedLine` record now uses dataclass slots. Its four fields,
