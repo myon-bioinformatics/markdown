@@ -198,7 +198,7 @@ def test_table_alignment_passes_through_with_bracketed_spans():
     assert '<td style="text-align:center"><span class="md-tone-success">低</span></td>' in shown
 
 
-UNITS = {"kg", "m", "V", "F", "mL/kg", "m²", "m^2", "m/s", "s^-1", "kg/m³", "℃", "%", "mL/min/1.73m²", "L/(mol·cm)"}
+UNITS = {"kg", "V^2", "m", "V", "F", "mL/kg", "m²", "m^2", "m/s", "s^-1", "kg/m³", "℃", "%", "mL/min/1.73m²", "L/(mol·cm)"}
 
 
 def units(source: str, **options) -> str:
@@ -209,6 +209,7 @@ def units(source: str, **options) -> str:
     ("体重 60 kg に 5 mL/kg。", ["kg", "mL/kg"]), ("広さ1.65m²", ["m²"]), ("36.5℃、10%", ["℃", "%"]), ("(5 kg)、2 m/s.", ["kg", "m/s"]),
     ("90 mL/min/1.73m²と 1.2×10^-3 L/(mol·cm)", ["mL/min/1.73m²", "L/(mol·cm)"]), ("密度（kg/m³）と長さ (m)", ["kg/m³", "m"]),
     ("**重さ 5 kg**", ["kg"]), ("10-20 kg", ["kg"]), ("100 V", ["V"]),
+    ("体重は kg です。m/sを kg/m³、に", ["kg", "m/s", "kg/m³"]), ("身長 m の2乗、F は力", []), ("a kg です", []), ("残りは V^2 です。面積は m^2 です", ["m^2"]),
     # words, floors, names, plurals and code are not units
     ("1F と 3D、100V", []), ("5 apples in a box", []), ("file(m)", []), ("x2 m", []), ("（F）", []), ("`5 kg` と [5 kg](u)", []), ("5 kgf", []), ("kg", []),
 ])
