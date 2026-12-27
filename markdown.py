@@ -350,11 +350,23 @@ _INLINE_IMAGE_RE = re.compile(
     r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
 )
 # Consume the first complete construct before parsing any syntax inside it.
+# A code span closes only on an entire backtick run of the opening length.
+_CODE_SPAN_PATTERN = r"(?P<code>(?<!`)(?P<code_ticks>`+)(?!`)(?P<code_text>.+?)(?<!`)(?P=code_ticks)(?!`))"
+_CODE_SPAN_RE = re.compile(_CODE_SPAN_PATTERN)
+
+
+def _code_span_text(match: re.Match[str]) -> str:
+    inner = match.group("code_text")
+    if len(inner) >= 2 and inner.startswith(" ") and inner.endswith(" ") and inner.strip():
+        inner = inner[1:-1]
+    return inner
+
+
 _INLINE_HTML_TOKEN_RE = re.compile(
-    rf"(?P<code>`[^`]+`)|(?P<image>{_INLINE_IMAGE_RE.pattern})|(?P<link>{_INLINE_LINK_RE.pattern})"
+    rf"{_CODE_SPAN_PATTERN}|(?P<image>{_INLINE_IMAGE_RE.pattern})|(?P<link>{_INLINE_LINK_RE.pattern})"
 )
 _INLINE_HTML_TOKEN_ESCAPED_RE = re.compile(
-    rf"(?P<code>`[^`]+`)|(?P<image>{_INLINE_IMAGE_RE.pattern})|(?P<link>{_INLINE_LINK_ESCAPED_RE.pattern})"
+    rf"{_CODE_SPAN_PATTERN}|(?P<image>{_INLINE_IMAGE_RE.pattern})|(?P<link>{_INLINE_LINK_ESCAPED_RE.pattern})"
 )
 _LINKED_IMAGE_RE = re.compile(
     r"\[(?:!\[[^\]]*\]\([^)]+\))\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)"
@@ -519,22 +531,8 @@ def _mask_inline_code(text: str) -> str:
     ``_scan_lines`` first.
     """
     chars = list(text)
-    index = 0
-    while index < len(text):
-        if text[index] != "`":
-            index += 1
-            continue
-        end = index
-        while end < len(text) and text[end] == "`":
-            end += 1
-        marker = text[index:end]
-        close = text.find(marker, end)
-        if close < 0:
-            index = end
-            continue
-        for masked_index in range(index, close + len(marker)):
-            chars[masked_index] = " "
-        index = close + len(marker)
+    for match in _CODE_SPAN_RE.finditer(text):
+        chars[match.start():match.end()] = " " * (match.end() - match.start())
     return "".join(chars)
 
 
@@ -6514,7 +6512,7 @@ def _inline_html(text: str, footnote_defs: dict[str, str], footnote_order: list[
     def render_token(match: re.Match[str]) -> str:
         token = match.group()
         if match.lastgroup == "code":
-            return stash(f"<code>{_escape_html_text(token[1:-1])}</code>")
+            return stash(f"<code>{_escape_html_text(_code_span_text(match))}</code>")
         if not links and match.lastgroup in ("image", "link"):
             return stash(_escape_html_text(_lite_plain(_lite_inline(token))))
         if match.lastgroup == "image":
@@ -7702,20 +7700,16 @@ def _lite_inline(text: str, rich: bool = False) -> list[tuple[Any, ...]]:
             index += 2
             continue
         if char == "`":
-            end = index
+            match = _CODE_SPAN_RE.match(text, index)
+            if match:
+                flush()
+                tokens.append(("code", _code_span_text(match)))
+                index = match.end()
+                continue
+            end = index + 1
             while end < len(text) and text[end] == "`":
                 end += 1
-            marker = text[index:end]
-            close = text.find(marker, end)
-            if close >= 0:
-                flush()
-                inner = text[end:close]
-                if len(inner) >= 2 and inner.startswith(" ") and inner.endswith(" ") and inner.strip():
-                    inner = inner[1:-1]
-                tokens.append(("code", inner))
-                index = close + len(marker)
-                continue
-            buffer.append(marker)
+            buffer.append(text[index:end])
             index = end
             continue
         matched = False
