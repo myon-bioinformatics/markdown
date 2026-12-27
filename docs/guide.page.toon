@@ -23,7 +23,7 @@ blocks[3]:
               - type: gallery
                 label: CLI の操作
                 look: wide
-                items[4]:
+                items[5]:
                   - title: 📑 目次
                     note: 見出しから目次を作ります。
                     blocks[1]{type,text}:
@@ -32,6 +32,10 @@ blocks[3]:
                     note: ファイルの代わりに - で標準入力を読みます。 入力は練習用の1行です。出力の hi が h1 の開始・終了タグで囲まれていれば、見出しへの変換を確認できます。この例では HTML ファイルには保存しません。
                     blocks[1]{type,text}:
                       output,"$ echo '# hi' | python markdown.py to-html -\n<h1>hi</h1>"
+                  - title: 🖥️ Markdown → ターミナル
+                    note: 同じ原稿をリッチターミナルへ描画します。olnm からは olnm markdown to-terminal FILE。パイプでは色なし、--color で ANSI 色を強制できます。
+                    blocks[1]{type,text}:
+                      output,"$ echo '# hi' | python markdown.py to-terminal -\nhi\n══"
                   - title: 🔎 構成の一覧
                     note: 見出し・リンクなどを JSON で出します。
                     blocks[1]{type,text}:
