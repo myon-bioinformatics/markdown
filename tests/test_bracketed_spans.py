@@ -212,6 +212,10 @@ def units(source: str, **options) -> str:
     ("体重は kg です。m/sを kg/m³、に", ["kg", "m/s", "kg/m³"]), ("身長 m の2乗、F は力", []), ("a kg です", []), ("残りは V^2 です。面積は m^2 です", ["m^2"]),
     # words, floors, names, plurals and code are not units
     ("1F と 3D、100V", []), ("5 apples in a box", []), ("file(m)", []), ("x2 m", []), ("（F）", []), ("`5 kg` と [5 kg](u)", []), ("5 kgf", []), ("kg", []),
+    # ☢️ a number that ends a name: nuclides and hyphenated names; a length after a Japanese word stays a length
+    ("テクネチウム99m（6 kg）", ["kg"]), ("テクネチウム-99m と Tc-99m、クリプトン81m", []), ("銀110mと^99m^Tc", []), ("a off-48m b", []),
+    ("長さ99m", ["m"]), ("プール25m、トラック400m", ["m", "m"]), ("アルミニウム20m", ["m"]), ("テクネチウム99 m", ["m"]), ("カルシウム10mL/kg", ["mL/kg"]),
+    ("バリウム20m/s", ["m/s"]), ("5-10m", ["m"]), ("2015, m-2012", []), ("1,000 kg", ["kg"]), ("1,000kg", ["kg"]),
 ])
 def test_a_unit_is_marked_after_a_number_or_alone_in_brackets(source, marked):
     shown = units(source)
