@@ -351,3 +351,29 @@ def test_mark_units_in_html_marks_a_drawings_units_and_leaves_its_words_and_code
     with pytest.raises(TypeError):
         md.markdown_to_html("```fig\nx\n```\n", fence_renderers={"fig": lambda body: None}, units=known)
 
+
+
+def test_nested_backtick_code_span_keeps_unit_annotation_out_of_code():
+    source = "付けたくない所は `` `60 km/h` `` とコードで書きます。図の札の `5 kg` はそのまま。 60 km/h"
+    options = dict(units={"km/h", "kg"}.__contains__, unit_si=_si, bracketed_spans=True)
+    rendered = md.markdown_inline_to_html(source, **options)
+    assert rendered.startswith("付けたくない所は <code>`60 km/h`</code> とコードで書きます。図の札の <code>5 kg</code> はそのまま。 ")
+    assert rendered.count('class="md-unit"') == 1
+    assert rendered.count('class="md-unit-si"') == 1
+    plain = md.markdown_inline_to_terminal(source, color=False, **options)
+    assert plain == "付けたくない所は `60 km/h` とコードで書きます。図の札の 5 kg はそのまま。 60 km/h（≈ 16.667 m·s⁻¹）"
+
+
+@pytest.mark.parametrize("source,shown,html", [
+    ("``x``` y``", "x``` y", "<code>x``` y</code>"),
+    ("```x`y```", "x`y", "<code>x`y</code>"),
+    ("`` ` ``", "`", "<code>`</code>"),
+    ("` a `", "a", "<code>a</code>"),
+    ("`  `", "  ", "<code>  </code>"),
+    ("`x```", "`x```", "`x```"),
+    ("``x``` `y`", "``x``` y", "``x``` <code>y</code>"),
+    ("`` [x](https://example.org) ``", "[x](https://example.org)", "<code>[x](https://example.org)</code>"),
+])
+def test_code_span_requires_matching_complete_delimiter_run(source, shown, html):
+    assert md.markdown_inline_to_html(source) == html
+    assert md.markdown_inline_to_terminal(source, color=False) == shown
