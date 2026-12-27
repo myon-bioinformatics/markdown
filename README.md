@@ -506,8 +506,8 @@ Recorded 2026-11-24 at Markdown commit `583589b` with BrowserTestKit's `evidence
 
 | 🧪 Shot | ✅ |
 | --- | :-: |
-| 💬 chat UI demo (Gradio, 1280×800): table → code → list | ✅ |
-| 📱 chat UI demo (392×848) | ✅ |
+| 💬 chat UI demo (Gradio, 1280×800 px): table → code → list | ✅ |
+| 📱 chat UI demo (392×848 px) | ✅ |
 | 🩺 repository diagnostics | ✅ |
 
 🚫 Not in the GIF: the real-world page (vendored for parser benchmarks only, not redistribution). Firefox / WebKit not installed.
@@ -811,7 +811,7 @@ printf '# Hello\n' | md-market to-terminal
 `md-market` supports `inventory`, `to-html`, `to-terminal`, `to-markdown`, and
 `toc`, so the same rich Markdown source renders to HTML or to a rich terminal
 (through olnm: `olnm markdown to-html FILE` / `olnm markdown to-terminal FILE`).
-`to-terminal` takes `--width N` (default 80) and `--color` / `--no-color`
+`to-terminal` takes `--width N` (default 80 columns) and `--color` / `--no-color`
 (default: colour on a tty, plain layout through a pipe). Input is
 UTF-8 from stdin or an optional filename; output goes to stdout.
 Use `uvx --from 'git+https://github.com/myon-bioinformatics/markdown.git@main' md-market --help`
