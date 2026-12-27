@@ -5885,10 +5885,14 @@ _UNITS: contextvars.ContextVar[Callable[[str], bool] | None] = contextvars.Conte
 _UNIT_SI: contextvars.ContextVar[Callable[[str, str | None, str | None], str | None] | None] = contextvars.ContextVar("markdown_unit_si", default=None)
 _UNIT_TEXT = r"[A-Za-zµμΩÅ°℃℉%‰](?:[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹⁻·⋅/^().-]*[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹^)])?"
 _UNIT_RE = re.compile(
-    r"(?P<number>(?<![A-Za-z0-9_.#^])\d[\d,]*(?:\.\d+)?(?:[ ]?×[ ]?10(?:\^[-−]?\d+\^?|[²³¹⁰⁴-⁹⁻]+))?)(?P<gap>[ \u00a0\u2009\u202f]?)"
+    r"(?P<number>(?<![A-Za-z0-9_.#^])\d(?:[\d,]*\d)?(?:\.\d+)?(?:[ ]?×[ ]?10(?:\^[-−]?\d+\^?|[²³¹⁰⁴-⁹⁻]+))?)(?P<gap>[ \u00a0\u2009\u202f]?)"
     rf"(?P<unit>{_UNIT_TEXT})|(?<![A-Za-z0-9_])(?P<open>[(（\[［])(?P<inside>{_UNIT_TEXT})(?=[)）\]］])"
     # 体重は kg です: a unit of two letters or more on its own between Japanese words
     rf"|(?:(?<=[ぁ-ヿ㐀-鿿、。])|(?<=[ぁ-ヿ㐀-鿿、。] )|^)(?P<bare>{_UNIT_TEXT})(?=[ ]?[ぁ-ヿ㐀-鿿、。])")
+# ☢️ what stands before a number that belongs to a name: a Latin word and its hyphen (Tc-99m, off-48h), or, for ``m`` alone, an element
+# (テクネチウム99m, 銀110m: the mass number of a metastable nuclide; アルミニウム20m is a length)
+_NAME_NUMBER_RE = re.compile(r"[A-Za-z][-‐‑]\Z")
+_NUCLIDE_RE = re.compile(r"(?:(?<!アルミニ)ウム|クリプトン|キセノン|コバルト|ニオブ|スズ|テルル|タンタル|アンチモン|セレン|ヨウ素|臭素|塩素|銀)[-‐‑ ]?\Z")
 
 
 def _unit_note(unit: str, number: str | None, kind: str | None = None) -> str:
@@ -5915,7 +5919,7 @@ def _mark_units(text: str, draw: Callable[[str], str], note: Callable[[str], str
     """``text`` with ``draw(unit)`` in place of each unit: right after a number (``5 kg``, ``1.65 m²``), alone in brackets
     (``密度（kg/m³）``) or between Japanese words (``体重は kg です``; two letters or more, not all capitals: ``PC``, ``M^2`` and
     the quantity ``m`` stay). What counts as a unit is the caller's ``units``. One capital letter needs a space after its number
-    (``2 A``), so ``1F`` and ``3D`` stay words. ``note(words)`` draws what ``unit_si`` adds after a unit with its number, or
+    (``2 A``), so ``1F`` and ``3D`` stay words, and so does a number that ends a name (``Tc-99m``, ``テクネチウム99m``, ``off-48h``). ``note(words)`` draws what ``unit_si`` adds after a unit with its number, or
     after one standing between words; a unit in brackets takes none (its number is somewhere else)."""
     is_unit = _UNITS.get()
     if is_unit is None:
@@ -5935,6 +5939,11 @@ def _mark_units(text: str, draw: Callable[[str], str], note: Callable[[str], str
             accepted = not re.fullmatch("[A-Z]", unit) and is_unit(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit))
             return before + draw(unit) if accepted else match[0]
         unit = match["unit"]
+        if not match["gap"]:   # the end of a name, not a quantity
+            before = text[max(0, match.start() - 8):match.start()]
+            if _NAME_NUMBER_RE.search(before) or (
+                    re.fullmatch(r"\d{2,3}m(?![A-Za-z0-9/^·⋅²³¹⁰⁴-⁹⁻]).*", match[0]) and _NUCLIDE_RE.search(before)):
+                return match[0]
         for end in range(len(unit), 0, -1):   # "kg)" and "m/s." end before the punctuation, never inside a word
             if end < len(unit) and re.match(r"[A-Za-z0-9/^·⋅²³¹⁰⁴-⁹⁻]", unit[end:]):
                 continue
