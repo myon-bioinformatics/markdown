@@ -5946,13 +5946,14 @@ def mark_units_in_html(fragment: str, units: Callable[[str], bool]) -> str:
 
     The same places count (after a number, alone in brackets, between Japanese words) and ``units(text)`` says what a
     unit is. In HTML a unit becomes ``<span class="md-unit">``; inside ``<svg>`` only the text of ``<text>`` is read and a
-    unit becomes ``<tspan class="md-unit" font-weight="bold">``, so it is bold where no stylesheet reaches the drawing.
+    unit becomes ``<tspan font-weight="bold">``: bold only, in the label's own color, because a drawing's grounds are
+    its own (a cell of a heatmap, a card) and the unit's hue is checked only against a page's.
     Tags, attributes, comments, ``<script>``, ``<style>``, ``<title>``, ``<desc>``, ``<textarea>``, code, formulas and
     form choices are left as they are, and so is anything already inside ``md-unit``. Text content is unchanged
     (``textContent`` reads the same), so a reader or a test of the drawing sees the same words.
 
     >>> mark_units_in_html('<svg><text x="1">速さ (km/h)</text></svg>', {"km/h"}.__contains__)
-    '<svg><text x="1">速さ (<tspan class="md-unit" font-weight="bold">km/h</tspan>)</text></svg>'
+    '<svg><text x="1">速さ (<tspan font-weight="bold">km/h</tspan>)</text></svg>'
     """
     if not isinstance(fragment, str):
         raise TypeError("mark_units_in_html requires HTML text")
@@ -5967,7 +5968,7 @@ def mark_units_in_html(fragment: str, units: Callable[[str], bool]) -> str:
             if not text.strip() or any(closed for _name, closed in open_tags) or ("svg" in names and "text" not in names):
                 return text
             if "svg" in names:
-                return _mark_units(text, lambda unit: f'<tspan class="md-unit" font-weight="bold">{unit}</tspan>')
+                return _mark_units(text, lambda unit: f'<tspan font-weight="bold">{unit}</tspan>')
             return _mark_units(text, lambda unit: f'<span class="md-unit">{unit}</span>')
 
         position = 0
@@ -6217,7 +6218,7 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       may stand. One capital letter needs a space after its number, so ``1F`` stays a word. Code spans, links,
       images and formulas are untouched. ``[滴/分]{unit}`` marks one that ``is_unit`` does not know.
       What a ``fence_renderers`` renderer drew is read the same way (``mark_units_in_html``): the units in a figure's
-      labels are marked too, ``<tspan class="md-unit" font-weight="bold">`` inside an SVG's ``<text>``.
+      labels are marked too, ``<tspan font-weight="bold">`` inside an SVG's ``<text>``.
     - ``unit_si=si_base`` (with ``units``): after a unit with its number, or one standing between words, comes what the
       caller's ``si_base(unit, number)`` says it is in SI base units, small and in brackets:
       ``60 km/h`` → ``60 <span class="md-unit">km/h</span><small class="md-unit-si">（≈ 16.667 m·s⁻¹）</small>``.

@@ -298,10 +298,10 @@ def test_unit_si_adds_the_callers_words_after_a_unit_and_nothing_where_it_has_no
 def test_mark_units_in_html_marks_a_drawings_units_and_leaves_its_words_and_code_alone():
     known = (UNITS | {"km/h", "s", "m", "℃", "cm"}).__contains__
     svg = ('<svg><text x="1">経過時間 (s)</text><title>5 kg</title><desc>5 kg</desc><rect/>'
-           '<text>来客 (<tspan class="md-unit" font-weight="bold">kg</tspan>)</text><text><tspan x="0">60 km/h</tspan><tspan x="0">で走る</tspan></text></svg>')
+           '<text>来客 (<tspan font-weight="bold">kg</tspan>)</text><text><tspan x="0">60 km/h</tspan><tspan x="0">で走る</tspan></text></svg>')
     assert md.mark_units_in_html(svg, known) == (
-        '<svg><text x="1">経過時間 (<tspan class="md-unit" font-weight="bold">s</tspan>)</text><title>5 kg</title><desc>5 kg</desc><rect/>'
-        '<text>来客 (<tspan class="md-unit" font-weight="bold">kg</tspan>)</text><text><tspan x="0">60 <tspan class="md-unit" font-weight="bold">km/h</tspan></tspan>'
+        '<svg><text x="1">経過時間 (<tspan font-weight="bold">s</tspan>)</text><title>5 kg</title><desc>5 kg</desc><rect/>'
+        '<text>来客 (<tspan font-weight="bold">kg</tspan>)</text><text><tspan x="0">60 <tspan font-weight="bold">km/h</tspan></tspan>'
         '<tspan x="0">で走る</tspan></text></svg>')
     page = ('<figure><figcaption>速さ 60 km/h</figcaption><code>5 kg</code><pre>5 kg</pre><script>var a = "5 kg"; if (a<b>c) {}</script>'
             '<style>.x{width:5px}</style><p>体重 50 kg &amp; 身長 170 cm<br>5 kg</p><input value="5 kg"><textarea>5 kg</textarea>'
@@ -322,7 +322,7 @@ def test_mark_units_in_html_marks_a_drawings_units_and_leaves_its_words_and_code
         md.mark_units_in_html("5 kg", {"kg"})
     # a fence renderer's drawing is read the same way when the document's units are on, and left as drawn when they are not
     drew = {"fig": lambda body: '<svg><text>経過時間 (s)</text></svg>'}
-    assert '<tspan class="md-unit" font-weight="bold">s</tspan>' in md.markdown_to_html("```fig\nx\n```\n", fence_renderers=drew, units=known)
+    assert '<tspan font-weight="bold">s</tspan>' in md.markdown_to_html("```fig\nx\n```\n", fence_renderers=drew, units=known)
     assert md.markdown_to_html("```fig\nx\n```\n", fence_renderers=drew) == '<svg><text>経過時間 (s)</text></svg>\n'
     with pytest.raises(TypeError):
         md.markdown_to_html("```fig\nx\n```\n", fence_renderers={"fig": lambda body: None}, units=known)
