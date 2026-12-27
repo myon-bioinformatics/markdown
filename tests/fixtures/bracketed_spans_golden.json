@@ -1,52 +1,52 @@
 {
  "cases": {
   "alert": {
-   "sha256": "e85ad1159605eba324aca1e307645157ca045339302e52a2058e79a1d97d4e76",
-   "source": "> [!NOTE]\n> [a]{.info}\n"
+   "sha256": "73601922dff99b2b700fd2a77512354de27c9db7a29ff01b880a35a06485b142",
+   "source": "> [!NOTE]\n> [a]{info}\n"
   },
   "badge": {
-   "sha256": "ca300602c1faf47b6ec3a97ee27951708b18b41b9d3a544e31f1ce5578ffd6d8",
-   "source": "[Single]{.badge .info} and [x]{.info .badge} and [b]{.badge}\n"
+   "sha256": "944741ed17d8e278c93befd9c9982ef6f71028a8f9d3e398e0c8d78f19d5d156",
+   "source": "[Single]{badge info} and [x]{info badge} and [b]{badge}\n"
   },
   "code": {
-   "sha256": "4631bb2386ff05cfacc1492be382c6d36a7628075d0e4841fe4a22c38d242ba4",
-   "source": "`[a]{.info}` [`c`]{.info}\n"
+   "sha256": "a6a858795b3600a272829a7c14791eae350fed5267ece7e8a5a3b02e81d3a12e",
+   "source": "`[a]{info}` [`c`]{info}\n"
   },
   "fenced": {
-   "sha256": "14d5d25ae3e7ccb1d25cd69f7797cddf89108c96f5d6b8222f9d1fd32d69181d",
-   "source": "```\n[a]{.info}\n```\n"
+   "sha256": "5b5a96b0fc0202dbb36cde88f1a691625696b7043b63663a8d326d9f402d3943",
+   "source": "```\n[a]{info}\n```\n"
   },
   "footnote": {
-   "sha256": "aa06ec430ffc76e7f75a12e147438ca1ff924bfc7fc875b26c36a89f71ba32a0",
-   "source": "[^1]{.info}\n\n[^1]: note\n"
+   "sha256": "d9a7d0de75019cd02a2c44f691147a71b1fc7da6c9a67125a889b69cc98ffd88",
+   "source": "[^1]{info}\n\n[^1]: note\n"
   },
   "heading": {
-   "sha256": "975a2cb6fc759ea388ff1382dca110dfaab820836da1d880a5cfb275884bbf56",
-   "source": "# h [a]{.info}\n\n## [b]{.badge .danger}\n"
+   "sha256": "a759976ab4266e9713ad86bf8ad643d88251e0c6054e15a2ecdc54fcf77f177f",
+   "source": "# h [a]{info}\n\n## [b]{badge danger}\n"
   },
   "long-label": {
-   "sha256": "fb2295d13e936e110dd09ff1db40573ff93fe98202564277d5ecb0fd94810752",
-   "source": "[とても長いラベルとても長いラベルとても長いラベルとても長いラベルとても長いラベル]{.badge .accent}\n"
+   "sha256": "63550b81ac392b83a9e22519e88260820ac70f504a9a097c055c6c845d263ef7",
+   "source": "[とても長いラベルとても長いラベルとても長いラベルとても長いラベルとても長いラベル]{badge accent}\n"
   },
   "nested": {
-   "sha256": "6b13146627c781e098ddcb5998a4719ea7dc8497c17547484ae7382af84a2f31",
-   "source": "**[太字 *斜体*]{.warning}** [<img src=x onerror=alert(1)>]{.danger}\n"
+   "sha256": "160ce7c0b7bd27ae289524cda9730c1ff4856cb432611e4ffbb1e2fa8cc16878",
+   "source": "**[太字 *斜体*]{warning}** [<img src=x onerror=alert(1)>]{danger}\n"
   },
   "qiita": {
-   "sha256": "8ddc2b27fc53514204b2954a12cf6360a64eea42d09ad0cae97b5da30f0e39d2",
-   "source": ":::note\n[a]{.info}\n:::\n"
+   "sha256": "4b0c8dbad60243c8fa554b1fe83ee0f704e728738419ca1b2f172e612634c711",
+   "source": ":::note\n[a]{info}\n:::\n"
   },
   "rejected": {
-   "sha256": "b8300642e5ea4a78730f64ca10d9df0e3d67d6da3f262a225ba7ee6a474bc741",
-   "source": "[a]{.bad} [a]{.info .success} [a]{.badge .badge} [a]{#id} [a]{.info key=v} ![a]{.info}\n"
+   "sha256": "02a3b12534a6db113c5fcca254ce22ac0c51e6bbec720901fe8e31711b47c071",
+   "source": "[a]{bad} [a]{info success} [a]{badge badge} [a]{#id} [a]{.info key=v} ![a]{info}\n"
   },
   "table": {
-   "sha256": "c9d7dc829ded5e153603814e724fb31338853d1d1b760cf4dc3a5765bb28dfbd",
-   "source": "| パターン | コスト |\n| --- | --- |\n| Single | [低]{.success} |\n"
+   "sha256": "c25487377aeab96e4d8003e30deaefadcc2469d14407cd2a03dbc67190e344e1",
+   "source": "| パターン | コスト |\n| --- | --- |\n| Single | [低]{success} |\n"
   },
   "tone": {
-   "sha256": "b9725a38a612f3783afad4c6e5a00d0938f4bb247c9bc4ac4a175daa3867dbb7",
-   "source": "[低]{.success} risk\n"
+   "sha256": "872d65d9613e3091f16c29c1db1d5ec627be012dd1d45ed672325ed87d268e87",
+   "source": "[低]{success} risk\n"
   },
   "unclosed": {
    "sha256": "63f8115d206f9c17a775006e560248fdbd95de137c303fdf0d2660479621192a",

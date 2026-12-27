@@ -94,6 +94,8 @@ __all__ = [
     "markdown_to_email",
     "markdown_to_man",
     "markdown_to_terminal",
+    "markdown_inline_to_html",
+    "markdown_inline_to_terminal",
     "markdown_to_plain_text",
     "markdown_to_slack_mrkdwn",
     "slack_mrkdwn_to_markdown",
@@ -5774,20 +5776,65 @@ def _consume_blockquote(
 
 _DEFINITION_LISTS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_definition_lists", default=False)
 _BRACKETED_SPANS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_bracketed_spans", default=False)
-_SPAN_TONES = ("neutral", "accent", "info", "success", "warning", "danger")
-_SPAN_TONE = "|".join(_SPAN_TONES)
-# [text]{.tone}, [text]{.badge}, [text]{.badge .tone} or [text]{.tone .badge}; any other class or attribute stays text.
+# Each tone as (color on a light ground, color on a dark ground); both read at 5:1 or better on tinted grounds too.
+_SPAN_TONES = {"neutral": ("#57606a", "#9ea7b0"), "accent": ("#6639ba", "#bf9bff"), "info": ("#0550ae", "#6cb6ff"),
+               "success": ("#116329", "#4cc260"), "warning": ("#7d4e00", "#e3b341"), "danger": ("#a40e26", "#ff8a80")}
+_UNIT_COLORS = ("#0b5f69", "#56d4dd")   # a hue none of the tones has, so a unit is never read as a tone
+# Every word a span can carry → (its class, its terminal SGR). A tone has its own name, a color name and a Japanese one.
+_SPAN_WORDS = {word: look for words, look in (
+    ("neutral gray 灰", ("md-tone-neutral", "2")), ("accent purple 紫", ("md-tone-accent", "35")),
+    ("info blue 青", ("md-tone-info", "38;5;63")), ("success green 緑", ("md-tone-success", "38;5;29")),
+    ("warning yellow 黄", ("md-tone-warning", "38;5;130")), ("danger red 赤", ("md-tone-danger", "31")),
+    ("badge 札", ("md-badge", "7")), ("marker マーカー", ("md-marker", "7")), ("bold 太字", ("md-bold", "1")),
+    ("underline 下線", ("md-underline", "4")), ("large 大", ("md-large", "")), ("small 小", ("md-small", "")),
+    ("unit 単位", ("md-unit", "1;38;5;30"))) for word in words.split()}
 _LINK_LABEL_ESCAPES: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_link_label_escapes", default=False)
-_INLINE_SPAN_TOKEN_RE = re.compile(
-    _INLINE_HTML_TOKEN_RE.pattern
-    + rf"|(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{{[ \t]*(?:\.(?P<span_badge>badge)(?:[ \t]+\.(?P<span_tone>{_SPAN_TONE}))?"
-    + rf"|\.(?P<span_tone_first>{_SPAN_TONE})(?:[ \t]+\.(?P<span_badge_last>badge))?)[ \t]*\}})"
-)
-_INLINE_SPAN_TOKEN_ESCAPED_RE = re.compile(
-    _INLINE_HTML_TOKEN_ESCAPED_RE.pattern
-    + rf"|(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{{[ \t]*(?:\.(?P<span_badge>badge)(?:[ \t]+\.(?P<span_tone>{_SPAN_TONE}))?"
-    + rf"|\.(?P<span_tone_first>{_SPAN_TONE})(?:[ \t]+\.(?P<span_badge_last>badge))?)[ \t]*\}})"
-)
+_SPAN_WORD = "(?:" + "|".join(sorted(_SPAN_WORDS, key=len, reverse=True)) + ")"
+# [text]{word word …}: words of _SPAN_WORDS between spaces (an ideographic one too), 、 or commas; any other word leaves it text.
+_SPAN_PATTERN = (r"(?P<span>(?<![!\]])\[(?!\^)(?P<span_text>[^\[\]\n]+)\]\{[ \t\u3000]*"
+                 rf"(?P<span_words>{_SPAN_WORD}(?:[ \t\u3000、,]+{_SPAN_WORD})*)[ \t\u3000]*\}})")
+_INLINE_SPAN_TOKEN_RE = re.compile(_INLINE_HTML_TOKEN_RE.pattern + "|" + _SPAN_PATTERN)
+_INLINE_SPAN_TOKEN_ESCAPED_RE = re.compile(_INLINE_HTML_TOKEN_ESCAPED_RE.pattern + "|" + _SPAN_PATTERN)
+
+
+def _span_looks(words: str) -> list[tuple[str, str]]:
+    """The (class, SGR) of each word of a span, once each, in the order written."""
+    return list(dict.fromkeys(_SPAN_WORDS[word] for word in re.split(r"[ \t\u3000、,]+", words)))
+
+
+# 📐 The caller's answer to "is this written text a unit?" (the vocabulary's owner, not this module), or None when off.
+_UNITS: contextvars.ContextVar[Callable[[str], bool] | None] = contextvars.ContextVar("markdown_units", default=None)
+_UNIT_TEXT = r"[A-Za-zµμΩÅ°℃℉%‰](?:[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹⁻·⋅/^().-]*[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹^)])?"
+_UNIT_RE = re.compile(
+    r"(?P<number>(?<![A-Za-z0-9_.#^])\d[\d,]*(?:\.\d+)?(?:[ ]?×[ ]?10(?:\^[-−]?\d+\^?|[²³¹⁰⁴-⁹⁻]+))?)(?P<gap>[ \u00a0\u2009\u202f]?)"
+    rf"(?P<unit>{_UNIT_TEXT})|(?<![A-Za-z0-9_])(?P<open>[(（\[［])(?P<inside>{_UNIT_TEXT})(?=[)）\]］])")
+
+
+def _mark_units(text: str, draw: Callable[[str], str]) -> str:
+    """``text`` with ``draw(unit)`` in place of each unit: right after a number (``5 kg``, ``1.65 m²``) or alone in
+    brackets (``密度（kg/m³）``). What counts as a unit is the caller's ``units``. One capital letter needs a space after
+    its number (``2 A``), so ``1F`` and ``3D`` stay words."""
+    is_unit = _UNITS.get()
+    if is_unit is None:
+        return text
+
+    def one(match: re.Match[str]) -> str:
+        if match["inside"] is not None:
+            unit, before = match["inside"], match["open"]
+            accepted = not re.fullmatch("[A-Z]", unit) and is_unit(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit))
+            return before + draw(unit) if accepted else match[0]
+        unit = match["unit"]
+        for end in range(len(unit), 0, -1):   # "kg)" and "m/s." end before the punctuation, never inside a word
+            if end < len(unit) and re.match(r"[A-Za-z0-9/^·⋅²³¹⁰⁴-⁹⁻]", unit[end:]):
+                continue
+            if not match["gap"] and re.fullmatch("[A-Z]", unit[:end]):
+                break
+            if is_unit(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit[:end])):
+                return match["number"] + match["gap"] + draw(unit[:end]) + unit[end:]
+        return match[0]
+    return _UNIT_RE.sub(one, text)
+
+
 _INLINE_MARKS: contextvars.ContextVar[bool] = contextvars.ContextVar("markdown_inline_marks", default=False)
 # Each pair needs a non-space just inside both delimiters and no third delimiter character next to it.
 # A pair is a compiled pattern and the tag it wraps its content in; ^sup^ and ~sub~ also refuse content with a space or
@@ -5908,13 +5955,56 @@ _TABLE_ALIGNMENT: contextvars.ContextVar[bool] = contextvars.ContextVar("markdow
 _TABLE_ALIGN_CELL_RE = re.compile(r"^:?-+:?$")
 
 
+def _inline_settings(bracketed_spans: bool, inline_marks: bool, ruby: bool, inline_math: Any, units: Any) -> list[tuple[contextvars.ContextVar, Any]]:
+    """The options that change a line of text, the same for HTML and for the terminal."""
+    for name, given in (("inline_math", inline_math), ("units", units)):
+        if given is not None and not callable(given):
+            raise ValueError(f"{name} requires a callable")
+    return [(var, value) for var, value in ((_BRACKETED_SPANS, bracketed_spans), (_INLINE_MARKS, inline_marks), (_RUBY, ruby),
+                                            (_INLINE_MATH, inline_math), (_UNITS, units)) if value]
+
+
+def markdown_inline_to_html(text: str, *, links: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool = False,
+                            inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None) -> str:
+    """One line of text as inline HTML with no ``<p>`` around it: a table cell, a label, a list row of another owner's block.
+
+    The options are those of :func:`markdown_to_html`; everything else is escaped. ``links=False`` keeps only the words
+    of a link, for text that already sits inside one.
+
+    >>> markdown_inline_to_html("**5** [急ぎ]{red}", bracketed_spans=True)
+    '<strong>5</strong> <span class="md-tone-danger">急ぎ</span>'
+    """
+    tokens = [(var, var.set(value)) for var, value in _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units)]
+    try:
+        return _inline_html(text.replace("\x00", "\ufffd"), {}, [], set(), links=links)
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
+def markdown_inline_to_terminal(text: str, *, color: bool = True, bracketed_spans: bool = False, inline_marks: bool = False, ruby: bool = False,
+                                inline_math: Callable[[str], str | None] | None = None, units: Callable[[str], bool] | None = None) -> str:
+    """The terminal counterpart of :func:`markdown_inline_to_html`; ``color=False`` is the plain words.
+
+    >>> markdown_inline_to_terminal("**5** [急ぎ]{red}", bracketed_spans=True, color=False)
+    '5 急ぎ'
+    """
+    tokens = [(var, var.set(value)) for var, value in _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units)]
+    try:
+        return _terminal_inline(_lite_inline(text, True), color)
+    finally:
+        for var, token in reversed(tokens):
+            var.reset(token)
+
+
 def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = False,
                      fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
                      heading_ids: bool = False, reserved_ids: Iterable[str] = (),
                      definition_lists: bool = False, table_alignment: bool = False, bracketed_spans: bool = False, inline_marks: bool = False, abbreviations: bool = False, image_figures: bool = False, ruby: bool = False,
                      captions: bool = False, caption_labels: Mapping[str, str] | None = None,
                      link_label_escapes: bool = False,
-                     inline_math: Callable[[str], str | None] | None = None) -> str:
+                     inline_math: Callable[[str], str | None] | None = None,
+                     units: Callable[[str], bool] | None = None) -> str:
     """Conservatively convert a Markdown *subset* to HTML.
 
     Opt-in modes (all off by default; the default output is
@@ -5943,14 +6033,12 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       delimiter cells past the header width are ignored. The option also
       applies inside alert bodies and to the Markdown runs of
       ``raw_html=True``.
-    - ``bracketed_spans=True``: ``[text]{.tone}`` becomes
-      ``<span class="md-tone md-tone-TONE">text</span>`` and ``[text]{.badge .tone}``
-      (either order) becomes ``<span class="md-badge md-tone-TONE">text</span>``;
-      ``[text]{.badge}`` alone is ``<span class="md-badge">``. The tones are
-      ``neutral``, ``accent``, ``info``, ``success``, ``warning``,
-      ``danger``. Only these classes, written as ``.name`` separated by spaces
-      or tabs, at most one tone and one ``badge``, are accepted; any other
-      class, id, attribute or duplicate leaves the whole ``[…]{…}`` as text.
+    - ``bracketed_spans=True``: ``[text]{red}`` colors a part of a sentence, and more words after a space add to
+      it: ``[text]{red bold}``, ``[text]{badge yellow}``. The words are colors (``red``/``赤``/``danger``,
+      ``yellow``/``黄``/``warning``, ``green``/``緑``/``success``, ``blue``/``青``/``info``, ``purple``/``紫``/``accent``,
+      ``gray``/``灰``/``neutral``) and looks (``badge``/``札``, ``marker``/``マーカー``, ``bold``/``太字``,
+      ``underline``/``下線``, ``large``/``大``, ``small``/``小``, ``unit``/``単位``). The result is one
+      ``<span class="md-tone-danger md-bold">``; an unknown word leaves the whole ``[…]{…}`` as text.
       The text gets inline rendering (emphasis, code, links; everything
       escaped) and cannot start with ``^`` (footnote references stay) or
       contain ``[``, ``]`` or a line break. A preceding ``!`` or ``]`` keeps it
@@ -5960,6 +6048,11 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       ``attr_list=True`` a heading's trailing ``{…}`` stays its IAL. Style the
       classes with ``span_stylesheet()``. The option also applies inside alert
       bodies and to the Markdown runs of ``raw_html=True``.
+    - ``units=is_unit``: a unit after a number (``5 kg``, ``1.65 m²``, ``9.8 m/s^2^``) or alone in brackets
+      (``密度（kg/m³）``) becomes ``<span class="md-unit">``, with nothing to write in the source. The caller's
+      ``is_unit(text)`` says what a unit is (the vocabulary has its own owner); this module only finds where one
+      may stand. One capital letter needs a space after its number, so ``1F`` stays a word. Code spans, links,
+      images and formulas are untouched. ``[滴/分]{unit}`` marks one that ``is_unit`` does not know.
     - ``abbreviations=True``: a line ``*[HTML]: HyperText Markup Language``
       (at the start of the line, outside fenced code, anywhere in the
       document) defines an abbreviation and is removed from the output; every
@@ -6168,17 +6261,11 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
         raise ValueError("heading_ids cannot be combined with attr_list")
     if caption_labels is not None and not captions:
         raise ValueError("caption_labels requires captions=True")
-    if inline_math is not None and not callable(inline_math):
-        raise ValueError("inline_math requires a callable renderer")
     # One setting per option for the whole document: alert bodies and the Markdown runs between raw HTML blocks
     # render again under the same settings.
-    settings: list[tuple[contextvars.ContextVar, Any]] = [
-        (var, True) for var, on in ((_LINK_LABEL_ESCAPES, link_label_escapes), (_RUBY, ruby),
-                                    (_IMAGE_FIGURES, image_figures), (_INLINE_MARKS, inline_marks),
-                                    (_BRACKETED_SPANS, bracketed_spans), (_TABLE_ALIGNMENT, table_alignment),
-                                    (_DEFINITION_LISTS, definition_lists)) if on]
-    if inline_math is not None:
-        settings.append((_INLINE_MATH, inline_math))
+    settings = _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units) + [
+        (var, True) for var, on in ((_LINK_LABEL_ESCAPES, link_label_escapes), (_IMAGE_FIGURES, image_figures),
+                                    (_TABLE_ALIGNMENT, table_alignment), (_DEFINITION_LISTS, definition_lists)) if on]
     if captions:
         labels = dict(_CAPTION_LABELS)
         for kind, label in dict(caption_labels or {}).items():
@@ -6202,6 +6289,85 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
     finally:
         for var, token in reversed(tokens):
             var.reset(token)
+
+
+def _inline_html(text: str, footnote_defs: dict[str, str], footnote_order: list[str], footnote_ref_seen: set[str],
+                 *, links: bool = True) -> str:
+    """One line of inline Markdown as HTML, under the current options. The footnote state belongs to the document (empty
+    for a lone line). ``links=False``: a link is its words and an image its alt text, for a line inside a link."""
+    placeholders: list[str] = []
+
+    def stash(snippet: str) -> str:
+        placeholders.append(snippet)
+        return f"\x00PH{len(placeholders) - 1}\x00"
+
+    def replace_footnote(match: re.Match[str]) -> str:
+        ident = match.group(1)
+        if ident not in footnote_defs:
+            return match.group(0)
+        if ident not in footnote_order:
+            footnote_order.append(ident)
+        number = footnote_order.index(ident) + 1
+        with_id = ident not in footnote_ref_seen
+        if with_id:
+            footnote_ref_seen.add(ident)
+        return stash(_footnote_ref_html(ident, number, with_id=with_id))
+
+    def render_token(match: re.Match[str]) -> str:
+        token = match.group()
+        if match.lastgroup == "code":
+            return stash(f"<code>{_escape_html_text(token[1:-1])}</code>")
+        if not links and match.lastgroup in ("image", "link"):
+            return stash(_escape_html_text(_lite_plain(_lite_inline(token))))
+        if match.lastgroup == "image":
+            return stash(markdown_image_to_html(token))
+        if match.lastgroup == "span":
+            classes = " ".join(look for look, _ in _span_looks(match.group("span_words")))
+            inner = _inline_html(match.group("span_text"), footnote_defs, footnote_order, footnote_ref_seen, links=links)
+            return stash(f'<span class="{classes}">{inner}</span>')
+        return stash(markdown_link_to_html(token))
+
+    if _LINK_LABEL_ESCAPES.get():
+        token_re = _INLINE_SPAN_TOKEN_ESCAPED_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_ESCAPED_RE
+    else:
+        token_re = _INLINE_SPAN_TOKEN_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_RE
+    text = token_re.sub(render_token, text)
+    text = _ANGLE_URL_RE.sub(
+        lambda m: stash(_angle_autolink_html(m.group(1)) if links else _escape_html_text(m.group(1))),
+        text,
+    )
+    text = _FOOTNOTE_REF_RE.sub(replace_footnote, text)
+    math = _INLINE_MATH.get()
+    if math is not None:   # ∑ after code spans, links and images are set aside: a $ inside them is theirs
+        def draw(match: re.Match[str]) -> str:
+            drawn = _inline_math(match, math)
+            return match.group(0) if drawn is None else stash(drawn)
+        text = _INLINE_MATH_RE.sub(draw, text)
+    if _RUBY.get():
+        text = _RUBY_RE.sub(lambda m: stash(f"<ruby>{_escape_html_text(m.group(1))}<rt>{_escape_html_text(m.group(2))}</rt></ruby>"),
+                            text)
+    if _UNITS.get() is not None:   # a power written ^2^ is part of its unit
+        def unit_html(unit: str) -> str:
+            shown = _escape_html_text(unit)
+            return stash(f'<span class="md-unit">{re.sub(r"\^([^\s^]+)\^", r"<sup>\1</sup>", shown) if _INLINE_MARKS.get() else shown}</span>')
+        text = "".join(part if index % 2 else _mark_units(part, unit_html) for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
+    defined = _ABBREVIATIONS.get()
+    if defined is not None:
+        pattern, titles = defined
+        text = "".join(part if index % 2 else pattern.sub(
+            lambda m: stash(f'<abbr title="{html_module.escape(titles[m.group()], quote=True)}">'
+                            f"{_escape_html_text(m.group())}</abbr>"), part)
+            for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
+    text = _escape_html_text(text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
+    text = _STRIKETHROUGH_RE.sub(r"<del>\1</del>", text)
+    if _INLINE_MARKS.get():
+        for mark_re, mark_html in _INLINE_MARK_RES:
+            text = mark_re.sub(lambda match, tag=mark_html: _inline_mark_html(match, tag), text)
+    for index, snippet in enumerate(placeholders):
+        text = text.replace(f"\x00PH{index}\x00", snippet)
+    return text
 
 
 def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], str]],
@@ -6261,73 +6427,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
             in_list = None
 
     def render_inline(text: str) -> str:
-        placeholders: list[str] = []
-
-        def stash(snippet: str) -> str:
-            placeholders.append(snippet)
-            return f"\x00PH{len(placeholders) - 1}\x00"
-
-        def replace_footnote(match: re.Match[str]) -> str:
-            ident = match.group(1)
-            if ident not in footnote_defs:
-                return match.group(0)
-            if ident not in footnote_order:
-                footnote_order.append(ident)
-            number = footnote_order.index(ident) + 1
-            with_id = ident not in footnote_ref_seen
-            if with_id:
-                footnote_ref_seen.add(ident)
-            return stash(_footnote_ref_html(ident, number, with_id=with_id))
-
-        def render_token(match: re.Match[str]) -> str:
-            token = match.group()
-            if match.lastgroup == "code":
-                return stash(f"<code>{_escape_html_text(token[1:-1])}</code>")
-            if match.lastgroup == "image":
-                return stash(markdown_image_to_html(token))
-            if match.lastgroup == "span":
-                tone = match.group("span_tone") or match.group("span_tone_first")
-                badge = match.group("span_badge") or match.group("span_badge_last")
-                classes = ["md-badge" if badge else "md-tone"] + ([f"md-tone-{tone}"] if tone else [])
-                return stash(f'<span class="{" ".join(classes)}">{render_inline(match.group("span_text"))}</span>')
-            return stash(markdown_link_to_html(token))
-
-        if _LINK_LABEL_ESCAPES.get():
-            token_re = _INLINE_SPAN_TOKEN_ESCAPED_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_ESCAPED_RE
-        else:
-            token_re = _INLINE_SPAN_TOKEN_RE if _BRACKETED_SPANS.get() else _INLINE_HTML_TOKEN_RE
-        text = token_re.sub(render_token, text)
-        text = _ANGLE_URL_RE.sub(
-            lambda m: stash(_angle_autolink_html(m.group(1))),
-            text,
-        )
-        text = _FOOTNOTE_REF_RE.sub(replace_footnote, text)
-        math = _INLINE_MATH.get()
-        if math is not None:   # ∑ after code spans, links and images are set aside: a $ inside them is theirs
-            def draw(match: re.Match[str]) -> str:
-                drawn = _inline_math(match, math)
-                return match.group(0) if drawn is None else stash(drawn)
-            text = _INLINE_MATH_RE.sub(draw, text)
-        if _RUBY.get():
-            text = _RUBY_RE.sub(lambda m: stash(f"<ruby>{_escape_html_text(m.group(1))}<rt>{_escape_html_text(m.group(2))}</rt></ruby>"),
-                                text)
-        defined = _ABBREVIATIONS.get()
-        if defined is not None:
-            pattern, titles = defined
-            text = "".join(part if index % 2 else pattern.sub(
-                lambda m: stash(f'<abbr title="{html_module.escape(titles[m.group()], quote=True)}">'
-                                f"{_escape_html_text(m.group())}</abbr>"), part)
-                for index, part in enumerate(_PLACEHOLDER_SPLIT_RE.split(text)))
-        text = _escape_html_text(text)
-        text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
-        text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
-        text = _STRIKETHROUGH_RE.sub(r"<del>\1</del>", text)
-        if _INLINE_MARKS.get():
-            for mark_re, mark_html in _INLINE_MARK_RES:
-                text = mark_re.sub(lambda match, tag=mark_html: _inline_mark_html(match, tag), text)
-        for index, snippet in enumerate(placeholders):
-            text = text.replace(f"\x00PH{index}\x00", snippet)
-        return text
+        return _inline_html(text, footnote_defs, footnote_order, footnote_ref_seen)
 
     def consume_list(start: int) -> tuple[str, int]:
         """Consume one contiguous Markdown list, preserving simple nesting.
@@ -6799,6 +6899,7 @@ _ALERT_STYLESHEET = """\
   margin: 1em 0;
   border-left: 0.25em solid #57606a;
   background: #f6f8fa;
+  background: light-dark(#f6f8fa, #161b22);
 }
 .markdown-alert-title {
   font-weight: 700;
@@ -6813,10 +6914,9 @@ _ALERT_STYLESHEET = """\
 .markdown-alert-warn { border-left-color: #9a6700; }
 .markdown-alert-caution,
 .markdown-alert-alert { border-left-color: #cf222e; }
-.markdown-alert[data-alert-flavor="github"] { background: #f6f8fa; }
 .markdown-alert[data-alert-flavor="obsidian"] { border-radius: 0.25em; }
 .markdown-alert[data-alert-flavor="qiita"] { border-left-width: 0.35em; }
-.markdown-alert[data-alert-flavor="zenn"] { background: #fff8f0; }
+.markdown-alert[data-alert-flavor="zenn"] { background: #fff8f0; background: light-dark(#fff8f0, #221a12); }
 """
 
 _CARDS_STYLESHEET = """\
@@ -6939,9 +7039,18 @@ def alert_stylesheet() -> str:
     return _ALERT_STYLESHEET
 
 
-_SPAN_STYLESHEET = """\
-.md-tone, .md-badge { --md-tone: #57606a; }
-.md-tone { color: var(--md-tone); font-weight: 600; }
+_SPAN_COLORS = {**{f".md-tone-{name}": colors for name, colors in _SPAN_TONES.items()}, ".md-unit": _UNIT_COLORS}
+# The light color stands alone first, for a browser without light-dark(): a custom property has no fallback of its own.
+_SPAN_STYLESHEET = ("".join(f"{rule} {{ --md-tone: {light}; }}\n" for rule, (light, _) in _SPAN_COLORS.items())
+                    + "@supports (color: light-dark(#000, #fff)) {\n"
+                    + "".join(f"  {rule} {{ --md-tone: light-dark({light}, {dark}); }}\n" for rule, (light, dark) in _SPAN_COLORS.items())
+                    + "}\n") + """\
+[class*="md-tone-"], .md-unit { color: var(--md-tone); }
+.md-bold, .md-unit { font-weight: 700; }
+.md-underline { text-decoration: underline; text-underline-offset: 0.2em; }
+.md-large { font-size: 1.25em; }
+.md-small { font-size: 0.85em; }
+.md-marker { background: color-mix(in srgb, var(--md-tone, #e3b341) 30%, transparent); color: inherit; padding: 0 0.15em; border-radius: 0.2em; }
 .md-badge {
   display: inline-block;
   max-width: 100%;
@@ -6949,58 +7058,21 @@ _SPAN_STYLESHEET = """\
   padding: 0 0.5em;
   border: 1px solid currentColor;
   border-radius: 999px;
-  color: var(--md-tone);
   font-size: 0.85em;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.md-tone-neutral { --md-tone: #57606a; }
-.md-tone-accent { --md-tone: #8250df; }
-.md-tone-info { --md-tone: #0969da; }
-.md-tone-success { --md-tone: #1a7f37; }
-.md-tone-warning { --md-tone: #9a6700; }
-.md-tone-danger { --md-tone: #cf222e; }
-@supports (color: light-dark(#000, #fff)) {
-  .md-tone, .md-badge { --md-tone: light-dark(#57606a, #9ea7b0); background-color: light-dark(transparent, #0d1117); }
-  .md-tone-neutral { --md-tone: light-dark(#57606a, #9ea7b0); }
-  .md-tone-accent { --md-tone: light-dark(#8250df, #bf9bff); }
-  .md-tone-info { --md-tone: light-dark(#0969da, #6cb6ff); }
-  .md-tone-success { --md-tone: light-dark(#1a7f37, #4cc260); }
-  .md-tone-warning { --md-tone: light-dark(#9a6700, #e3b341); }
-  .md-tone-danger { --md-tone: light-dark(#cf222e, #ff8a80); }
-}
-:where([data-md-scheme="dark"]) :is(.md-tone, .md-badge), :is(.md-tone, .md-badge):where([data-md-scheme="dark"]) { --md-tone: #9ea7b0; background-color: #0d1117; }
-:where([data-md-scheme="dark"]) .md-tone-neutral, .md-tone-neutral:where([data-md-scheme="dark"]) { --md-tone: #9ea7b0; }
-:where([data-md-scheme="dark"]) .md-tone-accent, .md-tone-accent:where([data-md-scheme="dark"]) { --md-tone: #bf9bff; }
-:where([data-md-scheme="dark"]) .md-tone-info, .md-tone-info:where([data-md-scheme="dark"]) { --md-tone: #6cb6ff; }
-:where([data-md-scheme="dark"]) .md-tone-success, .md-tone-success:where([data-md-scheme="dark"]) { --md-tone: #4cc260; }
-:where([data-md-scheme="dark"]) .md-tone-warning, .md-tone-warning:where([data-md-scheme="dark"]) { --md-tone: #e3b341; }
-:where([data-md-scheme="dark"]) .md-tone-danger, .md-tone-danger:where([data-md-scheme="dark"]) { --md-tone: #ff8a80; }
 """
 
 
 def span_stylesheet() -> str:
-    """Return compact CSS for the ``md-tone`` / ``md-badge`` spans of ``markdown_to_html(bracketed_spans=True)``.
+    """Return compact CSS for the spans of ``markdown_to_html(bracketed_spans=True)`` and the units of ``units=``.
 
-    One color per tone (six tones); badges are pills that wrap long
-    labels instead of overflowing. Static (no animation or transition), no
-    external URLs, and not part of ``default_stylesheet()``, so existing pages
-    keep their CSS. Embed it only when the HTML has those classes.
-
-    The tone colors declared first are for light backgrounds. Where the used
-    ``color-scheme`` is dark, each tone switches to a lighter color for dark
-    backgrounds (``light-dark()``), and the span paints a dark background
-    (``#0d1117``) of its own, so it also reads on a light surface inside a
-    dark page, such as the ``#f6f8fa`` background of ``alert_stylesheet()``.
-    ``light-dark()`` follows the used ``color-scheme``, not the background a
-    page paints and not ``prefers-color-scheme``: a dark page that declares no
-    ``color-scheme`` keeps the light colors. Such a page can set
-    ``data-md-scheme="dark"`` on the span or on an ancestor (``html`` or
-    ``body``) to get the dark colors without declaring ``color-scheme``.
-    Where the used ``color-scheme`` is light or not declared and no
-    ``data-md-scheme="dark"`` applies, the colors are the ones for light
-    backgrounds, and the span paints no background. A browser without
-    ``light-dark()`` keeps the light colors::
+    One color per tone (six) and one more hue for units, each a pair chosen by ``light-dark()``: the used
+    ``color-scheme`` decides, so a dark page declares ``color-scheme: dark`` (or sets it on a part). A color sets only
+    the color; ``bold`` and the other looks are words of their own. ``marker`` tints the ground in the tone and keeps the
+    text's color. Badges are pills that wrap long labels. Static, no external URLs, and not part of
+    ``default_stylesheet()``: embed it only when the HTML has a ``class="md-…"`` span::
 
         <style>{span_stylesheet()}</style>
     """
@@ -7334,6 +7406,7 @@ def scaffold_from_markdown(content: str, root: str | Path) -> list[str]:
 # HTML, footnotes, ...) passes through as literal paragraph text.
 
 _LITE_LIST_RE = re.compile(r"^( *)([-*+]|\d+[.)])[ \t]+(.*)$")
+_LITE_SPAN_RE = re.compile(_SPAN_PATTERN)
 _LITE_QUOTE_RE = re.compile(r"^ {0,3}> ?(.*)$")
 _LITE_INLINE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("image", re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")),
@@ -7343,6 +7416,17 @@ _LITE_INLINE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("strike", re.compile(r"~~(?=\S)(.+?)(?<=\S)~~")),
     ("italic", re.compile(r"\*(?=[^\s*])(.+?)(?<=[^\s*])\*|(?<![\w])_(?=\S)(.+?)(?<=\S)_(?![\w])")),
 )
+
+
+def _lite_patterns() -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The inline patterns under the current options: the marks and spans of ``markdown_to_html`` come before the plain ones,
+    so ``[x]{red}`` is read as a span and ``H~2~O`` as a subscript only where the caller asked for them."""
+    added: list[tuple[str, re.Pattern[str]]] = [("span", _LITE_SPAN_RE)] if _BRACKETED_SPANS.get() else []
+    if _RUBY.get():
+        added.append(("ruby", _RUBY_RE))
+    if _INLINE_MARKS.get():
+        added.extend((tag, pattern) for pattern, tag in _INLINE_MARK_RES)
+    return (*added, *_LITE_INLINE_PATTERNS)
 
 
 def _lite_blocks(content: str) -> list[tuple[Any, ...]]:
@@ -7388,8 +7472,10 @@ def _lite_blocks(content: str) -> list[tuple[Any, ...]]:
     return blocks
 
 
-def _lite_inline(text: str) -> list[tuple[Any, ...]]:
-    """Tokenize one line of inline Markdown into nested ``(kind, ...)`` tokens."""
+def _lite_inline(text: str, rich: bool = False) -> list[tuple[Any, ...]]:
+    """Tokenize one line of inline Markdown into nested ``(kind, ...)`` tokens. ``rich`` (the terminal) also reads the marks
+    and spans the options turned on; a heading's slug never does, so its id does not depend on them."""
+    patterns = _lite_patterns() if rich else _LITE_INLINE_PATTERNS
     tokens: list[tuple[Any, ...]] = []
     buffer: list[str] = []
 
@@ -7423,7 +7509,7 @@ def _lite_inline(text: str) -> list[tuple[Any, ...]]:
             index = end
             continue
         matched = False
-        for kind, pattern in _LITE_INLINE_PATTERNS:
+        for kind, pattern in patterns:
             match = pattern.match(text, index)
             if not match:
                 continue
@@ -7434,18 +7520,24 @@ def _lite_inline(text: str) -> list[tuple[Any, ...]]:
                 elif match.group(1):
                     tokens.append(("text", match.group(1)))
             elif kind == "link":
-                label = _lite_inline(match.group(1))
+                label = _lite_inline(match.group(1), rich)
                 if _sanitize_url_scheme(match.group(2)):
                     tokens.append(("link", label, match.group(2)))
                 else:
                     # Same URL policy as the HTML path: a javascript:/data:/
                     # shell: target is dropped and only its label survives.
                     tokens.extend(label)
+            elif kind == "span":
+                tokens.append(("span", _lite_inline(match["span_text"], rich), match["span_words"]))
+            elif kind == "ruby":
+                tokens.append(("text", f"{match.group(1)}({match.group(2)})"))
+            elif kind in ("sup", "sub") and not _script_content_allowed(match.group(1)):
+                tokens.append(("text", match.group(0)))
             elif kind == "autolink":
                 tokens.append(("link", [("text", match.group(1))], match.group(1)))
             else:
                 inner = next(group for group in match.groups() if group is not None)
-                tokens.append((kind, _lite_inline(inner)))
+                tokens.append((kind, _lite_inline(inner, rich)))
             index = match.end()
             matched = True
             break
@@ -7781,7 +7873,21 @@ def _terminal_clean(text: str) -> str:
 
 
 def _terminal_sgr(text: str, code: str, color: bool) -> str:
-    return f"\x1b[{code}m{text}\x1b[0m" if color and text else text
+    """``text`` in one SGR; a reset written by a part inside it takes this SGR up again."""
+    if not (color and text and code):
+        return text
+    inner = re.sub("\x1b\\[0m(?=.)", f"\x1b[0m\x1b[{code}m", text, flags=re.S)
+    return f"\x1b[{code}m{inner}\x1b[0m"
+
+
+# ^2^ and ~2~ as the raised and lowered characters Unicode has; anything else reads ^(…) and _(…).
+_TERMINAL_SCRIPTS = {"sup": ("^", str.maketrans("0123456789+-−=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁻⁼⁽⁾ⁿ")), "sub": ("_", str.maketrans("0123456789+-−=()", "₀₁₂₃₄₅₆₇₈₉₊₋₋₌₍₎"))}
+
+
+def _terminal_script(text: str, kind: str) -> str:
+    mark, table = _TERMINAL_SCRIPTS[kind]
+    drawn = text.translate(table)
+    return drawn if all(a != b for a, b in zip(text, drawn)) else f"{mark}({text})" if len(text) > 1 else mark + text
 
 
 _TERMINAL_FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]]+)\]")
@@ -7843,7 +7949,19 @@ def _terminal_inline(
     for token in tokens:
         kind = token[0]
         if kind == "text":
-            parts.append(_terminal_text(token[1], footnotes))
+            parts.append(_mark_units(_terminal_text(token[1], footnotes),
+                                     lambda unit: _terminal_sgr(unit, _SPAN_WORDS["unit"][1], color)))
+        elif kind == "span":   # a badge keeps its edges where there is no color
+            looks = _span_looks(token[2])
+            inner = _terminal_inline(token[1], color, footnotes)
+            badge = _SPAN_WORDS["badge"] in looks
+            parts.append(_terminal_sgr(f" {inner} " if badge and color else f"[{inner}]" if badge else inner,
+                                       ";".join(code for _, code in looks if code), color))
+        elif kind in ("kbd", "mark"):
+            inner = _terminal_inline(token[1], color, footnotes)
+            parts.append(_terminal_sgr(inner, "7", color) if kind == "mark" else f"[{inner}]")
+        elif kind in _TERMINAL_SCRIPTS:
+            parts.append(_terminal_script(_lite_plain(token[1]), kind))
         elif kind == "code":
             parts.append(_terminal_sgr(_terminal_clean(token[1]), _TERMINAL_ALERT_SGR["WARNING"], color))
         elif kind == "bold":
@@ -7873,14 +7991,14 @@ def _terminal_table(
     rows = [row + [""] * (columns - len(row)) for row in rows]
     # Render plain first (numbering footnote refs in cell order), then the
     # coloured pass reuses the same numbers; widths measure the plain text.
-    plain = [[_terminal_inline(_lite_inline(cell), False, footnotes) for cell in row]
+    plain = [[_terminal_inline(_lite_inline(cell, True), False, footnotes) for cell in row]
              for row in rows]
     widths = [max(_display_width(plain[r][c]) for r in range(len(rows))) for c in range(columns)]
 
     def line(cells: list[str], plain_cells: list[str], header: bool) -> str:
         rendered = []
         for c, cell in enumerate(cells):
-            text = _terminal_inline(_lite_inline(cell), color, footnotes)
+            text = _terminal_inline(_lite_inline(cell, True), color, footnotes)
             if header:
                 text = _terminal_sgr(text, "1", color)
             gap = widths[c] - _display_width(plain_cells[c])
@@ -7904,7 +8022,8 @@ def _terminal_table(
 
 def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
                          fence_renderers: Mapping[str, Callable[[str], str]] | None = None,
-                         inline_math: Callable[[str], str | None] | None = None) -> str:
+                         inline_math: Callable[[str], str | None] | None = None, bracketed_spans: bool = False,
+                         inline_marks: bool = False, ruby: bool = False, units: Callable[[str], bool] | None = None) -> str:
     """Render the Markdown lite subset for a rich terminal (one-way).
 
     The terminal counterpart of ``markdown_to_html``: headings get ANSI
@@ -7937,6 +8056,11 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
     (``$...$`` or ``\\(...\\)``); where it returns ``None`` or refuses with
     ``ValueError``, the built-in approximation above applies.
 
+    ``bracketed_spans``, ``inline_marks``, ``ruby`` and ``units`` are the options of :func:`markdown_to_html`, so one
+    source reads the same in both: a color word is its ANSI color, ``bold`` / ``underline`` their attribute, a badge a
+    reversed label (``[label]`` without color), ``==x==`` reversed, ``++Ctrl++`` ``[Ctrl]``, ``x^2^`` ``x²``,
+    ``{漢字|かんじ}`` ``漢字(かんじ)`` and a unit bold teal. ``large`` and ``small`` have no terminal form.
+
     ``fence_renderers`` is the same hook as in :func:`markdown_to_html`:
     an exact fence language maps to a trusted caller-provided renderer
     that returns terminal text (it may carry its own SGR), for example
@@ -7955,11 +8079,10 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
         if (not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+-]*", language)
                 or not callable(renderer)):
             raise ValueError("fence_renderers requires language names and callable renderers")
-    if inline_math is not None and not callable(inline_math):
-        raise ValueError("inline_math requires a callable renderer")
+    settings = _inline_settings(bracketed_spans, inline_marks, ruby, inline_math, units)
     kept, defs = _collect_footnote_definitions(content.splitlines(), [])
     footnotes: dict[str, Any] = {"defs": defs, "order": []}
-    token = _INLINE_MATH.set(inline_math)
+    tokens = [(var, var.set(value)) for var, value in settings]
     try:
         out = _terminal_render("\n".join(kept), color, width, renderers, footnotes)
         order = footnotes["order"]
@@ -7970,11 +8093,12 @@ def markdown_to_terminal(content: str, *, color: bool = True, width: int = 80,
             index = 0
             while index < len(order):  # a note may itself reference a note
                 ident = order[index]
-                note = _terminal_inline(_lite_inline(defs[ident]), color, footnotes)
+                note = _terminal_inline(_lite_inline(defs[ident], True), color, footnotes)
                 out.append(f"[{index + 1}] {note}")
                 index += 1
     finally:
-        _INLINE_MATH.reset(token)
+        for var, token in reversed(tokens):
+            var.reset(token)
     return "\n".join(out) + "\n"
 
 
@@ -8018,7 +8142,7 @@ def _terminal_render(
             out.append("")
         elif kind == "heading":
             level, text = block[1], block[2]
-            rendered = _terminal_inline(_lite_inline(text), color, footnotes)
+            rendered = _terminal_inline(_lite_inline(text, True), color, footnotes)
             out.append(_terminal_sgr(rendered, _TERMINAL_HEADING_SGR[level - 1], color))
             if level <= 2:
                 rule_char = "═" if level == 1 else "─"
@@ -8053,7 +8177,7 @@ def _terminal_render(
                 marker = f"{numberer.count(depth, True)}."
             else:
                 marker = "•"
-            out.append("  " * depth + marker + " " + _terminal_inline(_lite_inline(text), color, footnotes))
+            out.append("  " * depth + marker + " " + _terminal_inline(_lite_inline(text, True), color, footnotes))
         elif kind == "quote":
             alert = re.match(r"^\[!([A-Za-z]+)\][+-]?[ \t]*(.*)$", block[1].strip())
             if alert:
@@ -8061,7 +8185,7 @@ def _terminal_render(
                 sgr = _TERMINAL_ALERT_SGR.get(alert.group(1).upper(), _TERMINAL_ALERT_SGR["NOTE"])
                 out.append(_terminal_sgr(f"▎ {label}", f"1;{sgr}", color))
             else:
-                out.append("│ " + _terminal_inline(_lite_inline(block[1]), color, footnotes))
+                out.append("│ " + _terminal_inline(_lite_inline(block[1], True), color, footnotes))
         elif kind == "hr":
             out.append(_terminal_sgr("─" * width, "2", color))
         elif kind == "para" and _details_open_summary(block[1]) is not None:
@@ -8073,12 +8197,12 @@ def _terminal_render(
                     break
                 inner.append(_terminal_block_source(blocks[index]))
                 index += 1
-            label = _terminal_inline(_lite_inline(summary), color, footnotes)
+            label = _terminal_inline(_lite_inline(summary, True), color, footnotes)
             out.append(_terminal_sgr(f"▸ {label}", "1", color))
             body = _terminal_render("\n".join(inner), color, max(8, width - 2), renderers, footnotes)  # the body is indented by two
             out.extend("  " + line if line else "" for line in body)
         elif kind == "para" and _cards_open_label(block[1]) is not None:
-            label = _terminal_inline(_lite_inline(_cards_open_label(block[1]) or ""), color, footnotes)
+            label = _terminal_inline(_lite_inline(_cards_open_label(block[1]) or "", True), color, footnotes)
             samples_row = _cards_open_kind(block[1]) == "samples"
             decks: list[list[str]] = [[]]
             index += 1
@@ -8123,9 +8247,9 @@ def _terminal_render(
                 rows.extend(_split_table_row(line) for line in lines[2:] if _looks_like_table_row(line))
                 out.extend(_terminal_table(rows, aligns, color, footnotes))
                 rest = [line for line in lines[2:] if not _looks_like_table_row(line)]
-                out.extend(_terminal_inline(_lite_inline(line), color, footnotes) for line in rest)
+                out.extend(_terminal_inline(_lite_inline(line, True), color, footnotes) for line in rest)
             else:
-                out.extend(_terminal_inline(_lite_inline(line), color, footnotes) for line in lines)
+                out.extend(_terminal_inline(_lite_inline(line, True), color, footnotes) for line in lines)
         index += 1
     while out and not out[-1]:
         out.pop()

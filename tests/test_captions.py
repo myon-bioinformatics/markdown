@@ -176,7 +176,7 @@ def test_table_alignment_passes_through_with_captions():
 
 
 def test_bracketed_spans_passes_through_with_captions():
-    assert cap('| a |\n|---|\n| 1 |\nTable: [x]{.info}\n', bracketed_spans=True) == '<table>\n<caption>表1\u3000<span class="md-tone md-tone-info">x</span></caption>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n'
+    assert cap('| a |\n|---|\n| 1 |\nTable: [x]{info}\n', bracketed_spans=True) == '<table>\n<caption>表1\u3000<span class="md-tone-info">x</span></caption>\n<thead>\n<tr><th>a</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td></tr>\n</tbody>\n</table>\n'
 
 
 def test_ruby_passes_through_with_captions():

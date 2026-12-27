@@ -82,18 +82,18 @@ def test_escaped_closing_bracket_in_a_link_label():
     ("# H^2^O", "H2O"),
     ("# ==mark== ~sub~ ++k++", "mark sub k"),
     ("# x^(n)^ 10^2.5^", "x(n) 102.5"),
-    ("# [foo]{.info} [b]{.badge .danger}", "foo b"),
+    ("# [foo]{info} [b]{badge danger}", "foo b"),
     ("# {漢字|かんじ}", "漢字かんじ"),
     ("# `^2^` ^2^", "^2^ 2"),
-    ("# `code [x]` [y]{.info}", "code [x] y"),
+    ("# `code [x]` [y]{info}", "code [x] y"),
     ("# **b^2^** [l](u) `c`", "b2 l c"),
     ("# ![a^2^](i.png) x^2^", "a^2^ x2"),
     ("# [x^2^](u)", "x^2^"),
     ("# [t {a|b}](u)", "t {a|b}"),
     ("# a^b、c^ d", "a^b、c^ d"),
-    ("# [foo]{.unknown}", "[foo]{.unknown}"),
+    ("# [foo]{unknown}", "[foo]{unknown}"),
     ("# ~~s~~ ~t~", "s t"),
-    ("# [**x**]{.badge}", "x"),
+    ("# [**x**]{badge}", "x"),
     ("> [!NOTE]\n> # note ^2^", "note 2"),
     ("*[HTML]: Hyper\n\n# HTML ^2^", "HTML 2"),
     ("# [x] ^2^", "[x] 2"),
@@ -107,7 +107,7 @@ def test_notation_labels_follow_the_rendered_heading(source, label):
     assert targets == ids
 
 
-NOTATION = ["# H^2^O", "# [foo]{.info}", "# {漢字|かんじ}", "*[A]: b\n\n# A ==c==", "# `^x^` [y]{.badge} ~z~"]
+NOTATION = ["# H^2^O", "# [foo]{info}", "# {漢字|かんじ}", "*[A]: b\n\n# A ==c==", "# `^x^` [y]{badge} ~z~"]
 
 
 @pytest.mark.parametrize("source", NOTATION)
@@ -119,7 +119,7 @@ def test_default_labels_keep_notation_raw(source):
 
 @pytest.mark.parametrize("source, option, label", [
     ("# H^2^O and ==m==", "inline_marks", "H2O and m"),
-    ("# [x]{.info} and [y]{.badge}", "bracketed_spans", "x and y"),
+    ("# [x]{info} and [y]{badge}", "bracketed_spans", "x and y"),
     ("# {漢字|かんじ} ruby", "ruby", "漢字かんじ ruby"),
     ("*[HTML]: Hyper Text Markup Language" + chr(10) * 2 + "# HTML and ==m==", "abbreviations", "HTML and ==m=="),
 ])
@@ -131,9 +131,9 @@ def test_each_notation_option_alone_shows_the_label_as_the_heading_renders_it(so
 
 
 def test_options_apply_one_at_a_time():
-    assert md.table_of_contents("# H^2^O [x]{.info} {a|b}", inline_marks=True) == "- [H2O \\[x\\]{.info} {a|b}](#h2o-xinfo-ab)\n"
-    assert md.table_of_contents("# H^2^O [x]{.info} {a|b}", bracketed_spans=True) == "- [H^2^O x {a|b}](#h2o-xinfo-ab)\n"
-    assert md.table_of_contents("# H^2^O [x]{.info} {a|b}", ruby=True) == "- [H^2^O \\[x\\]{.info} ab](#h2o-xinfo-ab)\n"
+    assert md.table_of_contents("# H^2^O [x]{info} {a|b}", inline_marks=True) == "- [H2O \\[x\\]{info} {a|b}](#h2o-xinfo-ab)\n"
+    assert md.table_of_contents("# H^2^O [x]{info} {a|b}", bracketed_spans=True) == "- [H^2^O x {a|b}](#h2o-xinfo-ab)\n"
+    assert md.table_of_contents("# H^2^O [x]{info} {a|b}", ruby=True) == "- [H^2^O \\[x\\]{info} ab](#h2o-xinfo-ab)\n"
 
 
 def test_caption_labels_need_captions_and_flags_are_restored():
@@ -150,7 +150,7 @@ def test_caption_labels_need_captions_and_flags_are_restored():
     ("# [bad ^2^", "- [[bad 2](#bad-2)\n"),
     ("# [a] (b) ^2^", "- [\\[a\\] (b) 2](#a-b-2)\n"),
     ("# ![](i.png) ^2^", "- [ 2](#2)\n"),
-    ("# [x `]{.info} `y`", "- [x ` y](#x-info-y)\n"),
+    ("# [x `]{info} `y`", "- [x ` y](#x-info-y)\n"),
 ])
 def test_notation_labels_with_literal_bangs_brackets_and_code(source, toc):
     assert md.table_of_contents(source, inline_marks=True, bracketed_spans=True) == toc
@@ -230,24 +230,24 @@ def test_link_label_escapes_keeps_code_images_spans_and_link_forms():
     assert md.markdown_to_html("[x" + B + "]y]()", **on) == "<p>[x" + B + "]y]()</p>\n"
     assert md.markdown_to_html('[x' + B + ']y](u "")', **on) == '<p><a href="u">x]y</a></p>\n'
     assert md.markdown_to_html("[](u)", **on) == '<p><a href="u"></a></p>\n'
-    assert md.markdown_to_html('[x]{.info} [a' + B + ']b](u)', **on, bracketed_spans=True) == (
-        '<p><span class="md-tone md-tone-info">x</span> <a href="u">a]b</a></p>\n')
-    assert md.markdown_to_html('[x]{.info} [a' + B + ']b](u)', **on) == '<p>[x]{.info} <a href="u">a]b</a></p>\n'
+    assert md.markdown_to_html('[x]{info} [a' + B + ']b](u)', **on, bracketed_spans=True) == (
+        '<p><span class="md-tone-info">x</span> <a href="u">a]b</a></p>\n')
+    assert md.markdown_to_html('[x]{info} [a' + B + ']b](u)', **on) == '<p>[x]{info} <a href="u">a]b</a></p>\n'
 
 
 def test_link_label_escapes_keeps_every_bracketed_span_form():
     on = {"link_label_escapes": True, "bracketed_spans": True}
     span = lambda text, classes: '<span class="' + classes + '">' + text + '</span>'
     cases = {
-        "[x]{.info}": span("x", "md-tone md-tone-info"),
-        "[x]{.badge}": span("x", "md-badge"),
-        "[x]{.badge .info}": span("x", "md-badge md-tone-info"),
-        "[x]{.info .badge}": span("x", "md-badge md-tone-info"),
-        "[]{.info}": "[]{.info}",
-        "[x]{ .info }": span("x", "md-tone md-tone-info"),
-        "[x]{.neutral}": span("x", "md-tone md-tone-neutral"),
-        "[x]{.badge .neutral}": span("x", "md-badge md-tone-neutral"),
-        "[x]{.neutral .badge}": span("x", "md-badge md-tone-neutral"),
+        "[x]{info}": span("x", "md-tone-info"),
+        "[x]{badge}": span("x", "md-badge"),
+        "[x]{badge info}": span("x", "md-badge md-tone-info"),
+        "[x]{info badge}": span("x", "md-tone-info md-badge"),
+        "[]{info}": "[]{info}",
+        "[x]{ info }": span("x", "md-tone-info"),
+        "[x]{neutral}": span("x", "md-tone-neutral"),
+        "[x]{badge neutral}": span("x", "md-badge md-tone-neutral"),
+        "[x]{neutral badge}": span("x", "md-tone-neutral md-badge"),
     }
     for source, expected in cases.items():
         assert md.markdown_to_html(source, **on) == "<p>" + expected + "</p>\n", source
