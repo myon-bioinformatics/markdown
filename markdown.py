@@ -5814,8 +5814,8 @@ _UNIT_RE = re.compile(
 
 def _mark_units(text: str, draw: Callable[[str], str]) -> str:
     """``text`` with ``draw(unit)`` in place of each unit: right after a number (``5 kg``, ``1.65 m²``), alone in brackets
-    (``密度（kg/m³）``) or between Japanese words (``体重は kg です``; two letters or more, not all capitals: ``PC`` and the
-    quantity ``m`` stay). What counts as a unit is the caller's ``units``. One capital letter needs a space after its number
+    (``密度（kg/m³）``) or between Japanese words (``体重は kg です``; two letters or more, not all capitals: ``PC``, ``M^2`` and
+    the quantity ``m`` stay). What counts as a unit is the caller's ``units``. One capital letter needs a space after its number
     (``2 A``), so ``1F`` and ``3D`` stay words."""
     is_unit = _UNITS.get()
     if is_unit is None:
@@ -5823,7 +5823,7 @@ def _mark_units(text: str, draw: Callable[[str], str]) -> str:
 
     def one(match: re.Match[str]) -> str:
         if match["bare"] is not None:
-            return draw(match[0]) if len(match[0]) > 1 and not re.fullmatch("[A-Z]+", match[0]) and is_unit(match[0]) else match[0]
+            return draw(match[0]) if len(match[0]) > 1 and not re.fullmatch("[A-Z][^a-zµμ/]*", match[0]) and is_unit(match[0]) else match[0]
         if match["inside"] is not None:
             unit, before = match["inside"], match["open"]
             accepted = not re.fullmatch("[A-Z]", unit) and is_unit(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit))
