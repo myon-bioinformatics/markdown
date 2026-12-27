@@ -252,3 +252,78 @@ def test_one_line_renders_without_a_paragraph_and_without_links_where_it_sits_in
         'a https://e.com i <span class="md-tone-danger">b</span>')
     assert md.markdown_inline_to_html("# x\x00") == "# x\ufffd"
     assert md.markdown_inline_to_terminal("[a]{red} 5 kg", color=False, **RICH) == "a 5 kg"
+
+
+# 🧭 unit_si: what a unit is in SI base units, placed after it; the words are the caller's
+SI = {("km/h", "60"): "≈ 16.667 m·s⁻¹", ("km/h", None): "m·s⁻¹", ("mL", "500"): "0.0005 m³", ("m/s^2", "9.8"): "base", ("g/cm³", "1"): "1000 kg·m⁻³"}
+
+
+def _si(unit, number):
+    return SI.get((unit, number))
+
+
+def test_unit_si_adds_the_callers_words_after_a_unit_and_nothing_where_it_has_none():
+    told = []
+
+    def si(unit, number):
+        told.append((unit, number))
+        return _si(unit, number)
+
+    html = md.markdown_to_html("時速 60 km/h、体重 50 kg、量 500 mL、密度（g/cm³）は 1 g/cm³、加速 9.8 m/s^2^、単位は km/h です。`60 km/h`",
+                               units=(UNITS | {"km/h", "g/cm³", "m/s^2", "mL"}).__contains__, unit_si=si, inline_marks=True)
+    assert '60 <span class="md-unit">km/h</span><small class="md-unit-si">（≈ 16.667 m·s⁻¹）</small>、' in html
+    assert '50 <span class="md-unit">kg</span>、' in html                                      # None: nothing after it
+    assert '500 <span class="md-unit">mL</span><small class="md-unit-si">（0.0005 m³）</small>' in html
+    assert '密度（<span class="md-unit">g/cm³</span>）は 1 <span class="md-unit">g/cm³</span><small class="md-unit-si">（1000 kg·m⁻³）</small>' in html   # brackets: no note
+    assert '<span class="md-unit">m/s<sup>2</sup></span><small class="md-unit-si">（base）</small>' in html   # the caller hears ^2, not ^2^
+    assert '単位は <span class="md-unit">km/h</span><small class="md-unit-si">（m·s⁻¹）</small> です' in html  # between words: no number
+    assert "<code>60 km/h</code>" in html and html.count("md-unit-si") == 5
+    assert ("km/h", "60") in told and ("km/h", None) in told and ("m/s^2", "9.8") in told and ("kg", "50") in told
+    assert ("g/cm³", None) not in told                                                           # the bracketed unit is never asked
+    assert md.markdown_inline_to_html("60 km/h", units={"km/h"}.__contains__, unit_si=_si).endswith("</span><small class=\"md-unit-si\">（≈ 16.667 m·s⁻¹）</small>")
+    assert md.markdown_to_terminal("60 km/h と 50 kg", units=(UNITS | {"km/h"}).__contains__, unit_si=_si, color=False) == "60 km/h（≈ 16.667 m·s⁻¹） と 50 kg\n"
+    assert md.markdown_inline_to_terminal("60 km/h", units={"km/h"}.__contains__, unit_si=_si) == "60 \x1b[1;38;5;30mkm/h\x1b[0m\x1b[2m（≈ 16.667 m·s⁻¹）\x1b[0m"
+    assert ".md-unit-si {" in md.span_stylesheet()
+    # without the option nothing changes; the option needs units, a callable, and text back
+    assert "md-unit-si" not in md.markdown_to_html("60 km/h", units={"km/h"}.__contains__)
+    for bad in (dict(unit_si=_si), dict(units={"km/h"}.__contains__, unit_si="si")):
+        with pytest.raises(ValueError):
+            md.markdown_to_html("60 km/h", **bad)
+    with pytest.raises(TypeError):
+        md.markdown_to_html("60 km/h", units={"km/h"}.__contains__, unit_si=lambda unit, number: 16.667)
+    assert md.markdown_to_html("60 km/h", units={"km/h"}.__contains__, unit_si=lambda unit, number: "<b>&") == (
+        '<p>60 <span class="md-unit">km/h</span><small class="md-unit-si">（&lt;b&gt;&amp;）</small></p>\n')   # the words are escaped
+
+
+def test_mark_units_in_html_marks_a_drawings_units_and_leaves_its_words_and_code_alone():
+    known = (UNITS | {"km/h", "s", "m", "℃", "cm"}).__contains__
+    svg = ('<svg><text x="1">経過時間 (s)</text><title>5 kg</title><desc>5 kg</desc><rect/>'
+           '<text>来客 (<tspan class="md-unit" font-weight="bold">kg</tspan>)</text><text><tspan x="0">60 km/h</tspan><tspan x="0">で走る</tspan></text></svg>')
+    assert md.mark_units_in_html(svg, known) == (
+        '<svg><text x="1">経過時間 (<tspan class="md-unit" font-weight="bold">s</tspan>)</text><title>5 kg</title><desc>5 kg</desc><rect/>'
+        '<text>来客 (<tspan class="md-unit" font-weight="bold">kg</tspan>)</text><text><tspan x="0">60 <tspan class="md-unit" font-weight="bold">km/h</tspan></tspan>'
+        '<tspan x="0">で走る</tspan></text></svg>')
+    page = ('<figure><figcaption>速さ 60 km/h</figcaption><code>5 kg</code><pre>5 kg</pre><script>var a = "5 kg"; if (a<b>c) {}</script>'
+            '<style>.x{width:5px}</style><p>体重 50 kg &amp; 身長 170 cm<br>5 kg</p><input value="5 kg"><textarea>5 kg</textarea>'
+            '<math><mn>5</mn><mi>kg</mi></math><!-- 5 kg --><select><option>5 kg</option></select></figure>')
+    marked = md.mark_units_in_html(page, known)
+    assert marked.count('class="md-unit"') == 4 and '<figcaption>速さ 60 <span class="md-unit">km/h</span></figcaption>' in marked
+    assert '体重 50 <span class="md-unit">kg</span> &amp; 身長 170 <span class="md-unit">cm</span><br>5 <span class="md-unit">kg</span></p>' in marked
+    for kept in ('<code>5 kg</code>', '<pre>5 kg</pre>', 'var a = "5 kg"; if (a<b>c) {}', '<input value="5 kg">', '<textarea>5 kg</textarea>',
+                 '<mn>5</mn><mi>kg</mi>', '<!-- 5 kg -->', '<option>5 kg</option>'):
+        assert kept in marked
+    words = lambda markup: re.sub(r"<[^>]*>", "", markup)   # noqa: E731  the same words, whatever was marked
+    for drawn in (svg, page, "plain 5 kg", "", "<p>none</p>", '<svg><g><text>温度 25 ℃</text></g></svg><p>外 3 mL</p>'):
+        assert words(md.mark_units_in_html(drawn, known)) == words(drawn)
+    assert md.mark_units_in_html('<svg><text>5 kg</text></svg>', lambda text: False) == '<svg><text>5 kg</text></svg>'
+    with pytest.raises(TypeError):
+        md.mark_units_in_html(None, known)
+    with pytest.raises(ValueError):
+        md.mark_units_in_html("5 kg", {"kg"})
+    # a fence renderer's drawing is read the same way when the document's units are on, and left as drawn when they are not
+    drew = {"fig": lambda body: '<svg><text>経過時間 (s)</text></svg>'}
+    assert '<tspan class="md-unit" font-weight="bold">s</tspan>' in md.markdown_to_html("```fig\nx\n```\n", fence_renderers=drew, units=known)
+    assert md.markdown_to_html("```fig\nx\n```\n", fence_renderers=drew) == '<svg><text>経過時間 (s)</text></svg>\n'
+    with pytest.raises(TypeError):
+        md.markdown_to_html("```fig\nx\n```\n", fence_renderers={"fig": lambda body: None}, units=known)
+
