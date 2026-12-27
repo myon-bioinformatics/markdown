@@ -5807,18 +5807,23 @@ _UNITS: contextvars.ContextVar[Callable[[str], bool] | None] = contextvars.Conte
 _UNIT_TEXT = r"[A-Za-zµμΩÅ°℃℉%‰](?:[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹⁻·⋅/^().-]*[A-Za-z0-9µμΩ°℃%²³¹⁰⁴-⁹^)])?"
 _UNIT_RE = re.compile(
     r"(?P<number>(?<![A-Za-z0-9_.#^])\d[\d,]*(?:\.\d+)?(?:[ ]?×[ ]?10(?:\^[-−]?\d+\^?|[²³¹⁰⁴-⁹⁻]+))?)(?P<gap>[ \u00a0\u2009\u202f]?)"
-    rf"(?P<unit>{_UNIT_TEXT})|(?<![A-Za-z0-9_])(?P<open>[(（\[［])(?P<inside>{_UNIT_TEXT})(?=[)）\]］])")
+    rf"(?P<unit>{_UNIT_TEXT})|(?<![A-Za-z0-9_])(?P<open>[(（\[［])(?P<inside>{_UNIT_TEXT})(?=[)）\]］])"
+    # 体重は kg です: a unit of two letters or more on its own between Japanese words
+    rf"|(?:(?<=[ぁ-ヿ㐀-鿿、。])|(?<=[ぁ-ヿ㐀-鿿、。] )|^)(?P<bare>{_UNIT_TEXT})(?=[ ]?[ぁ-ヿ㐀-鿿、。])")
 
 
 def _mark_units(text: str, draw: Callable[[str], str]) -> str:
-    """``text`` with ``draw(unit)`` in place of each unit: right after a number (``5 kg``, ``1.65 m²``) or alone in
-    brackets (``密度（kg/m³）``). What counts as a unit is the caller's ``units``. One capital letter needs a space after
-    its number (``2 A``), so ``1F`` and ``3D`` stay words."""
+    """``text`` with ``draw(unit)`` in place of each unit: right after a number (``5 kg``, ``1.65 m²``), alone in brackets
+    (``密度（kg/m³）``) or between Japanese words (``体重は kg です``; two letters or more, not all capitals: ``PC`` and the
+    quantity ``m`` stay). What counts as a unit is the caller's ``units``. One capital letter needs a space after its number
+    (``2 A``), so ``1F`` and ``3D`` stay words."""
     is_unit = _UNITS.get()
     if is_unit is None:
         return text
 
     def one(match: re.Match[str]) -> str:
+        if match["bare"] is not None:
+            return draw(match[0]) if len(match[0]) > 1 and not re.fullmatch("[A-Z]+", match[0]) and is_unit(match[0]) else match[0]
         if match["inside"] is not None:
             unit, before = match["inside"], match["open"]
             accepted = not re.fullmatch("[A-Z]", unit) and is_unit(re.sub(r"\^([-−]?\d+)\^", r"^\1", unit))
