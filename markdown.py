@@ -9584,7 +9584,7 @@ def _main(argv=None) -> int:
                         choices=("inventory", "to-html", "to-terminal", "to-markdown", "toc"),help="what to do with the input (default: inventory)")
     parser.add_argument("path", nargs="?", default="-", help="UTF-8 input file, or - for stdin")
     parser.add_argument("--width", type=int, default=80,
-                        help="terminal width for to-terminal (default: 80)")
+                        help="terminal width for to-terminal (default: 80 columns)")
     parser.add_argument("--color", action=argparse.BooleanOptionalAction, default=None,
                         help="ANSI colour for to-terminal (default: on for a tty, off for a pipe)")
     args = parser.parse_intermixed_args(argv)

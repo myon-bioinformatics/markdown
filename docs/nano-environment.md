@@ -239,7 +239,7 @@ browser binaries are not included. No Docker image size was measured.
 
 Downloaded package payload recorded in the separate uv caches, including build-tool
 wheels and the PyYAML source archive, was 212,923,853 bytes for full frontend,
-85,217,614 for Gradio, and 120,990,174 for Streamlit (206,207,788 summed). These are
+85,217,614 bytes for Gradio, and 120,990,174 bytes for Streamlit (206,207,788 bytes summed). These are
 artifact payload sizes from uv cache receipts, not total network traffic: index
 metadata, protocol overhead and interpreter/tool downloads are excluded. The warm
 runs reused those caches. This modest aggregate saving must not be confused with the
