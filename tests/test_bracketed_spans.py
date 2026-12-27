@@ -258,14 +258,15 @@ def test_one_line_renders_without_a_paragraph_and_without_links_where_it_sits_in
 SI = {("km/h", "60"): "≈ 16.667 m·s⁻¹", ("km/h", None): "m·s⁻¹", ("mL", "500"): "0.0005 m³", ("m/s^2", "9.8"): "base", ("g/cm³", "1"): "1000 kg·m⁻³"}
 
 
-def _si(unit, number):
+def _si(unit, number, kind=None):
     return SI.get((unit, number))
 
 
 def test_unit_si_adds_the_callers_words_after_a_unit_and_nothing_where_it_has_none():
     told = []
 
-    def si(unit, number):
+    def si(unit, number, kind):
+        assert kind is None
         told.append((unit, number))
         return _si(unit, number)
 
@@ -290,9 +291,32 @@ def test_unit_si_adds_the_callers_words_after_a_unit_and_nothing_where_it_has_no
         with pytest.raises(ValueError):
             md.markdown_to_html("60 km/h", **bad)
     with pytest.raises(TypeError):
-        md.markdown_to_html("60 km/h", units={"km/h"}.__contains__, unit_si=lambda unit, number: 16.667)
-    assert md.markdown_to_html("60 km/h", units={"km/h"}.__contains__, unit_si=lambda unit, number: "<b>&") == (
+        md.markdown_to_html("60 km/h", units={"km/h"}.__contains__, unit_si=lambda unit, number, kind: 16.667)
+    assert md.markdown_to_html("60 km/h", units={"km/h"}.__contains__, unit_si=lambda unit, number, kind: "<b>&") == (
         '<p>60 <span class="md-unit">km/h</span><small class="md-unit-si">（&lt;b&gt;&amp;）</small></p>\n')   # the words are escaped
+
+
+def test_a_unit_span_says_which_quantity_and_unit_si_answers_for_it():
+    """📐 [12 pt]{単位=長さ}: one spelling, several meanings. The writer says the quantity; the caller's unit_si reads it."""
+    told = []
+
+    def si(unit, number, kind):
+        told.append((unit, number, kind))
+        return {("pt", "12", "長さ"): "≈ 0.0042333 m", ("a", "3", "m²"): "300 m²", ("pt", None, "m"): "m"}.get((unit, number, kind))
+
+    options = dict(bracketed_spans=True, units={"pt", "kg"}.__contains__, unit_si=si)
+    html = md.markdown_to_html("[12 pt]{単位=長さ}、[3 a]{unit=m² 赤}、[pt]{単位=m}、[12 pt]{単位=体積}、[12 pt]{単位}、[速さ 60]{単位=m}、12 pt", **options)
+    assert '<p>12 <span class="md-unit">pt</span><small class="md-unit-si">（≈ 0.0042333 m）</small>、' in html   # the unit alone is marked
+    assert '<span class="md-tone-danger">3 <span class="md-unit">a</span><small class="md-unit-si">（300 m²）</small></span>' in html   # a is a unit on the writer's word
+    assert '、<span class="md-unit">pt</span><small class="md-unit-si">（m）</small>、' in html                       # no number
+    assert '、12 <span class="md-unit">pt</span>、<span class="md-unit">12 <span class="md-unit">pt</span></span>、' in html   # nothing to add; no quantity said: as before
+    assert '<span class="md-unit">速さ 60</span>' in html and html.rstrip().endswith('12 <span class="md-unit">pt</span></p>')   # not a number and a unit: an ordinary span
+    assert ("pt", "12", "長さ") in told and ("a", "3", "m²") in told and ("pt", "12", "体積") in told and ("pt", "12", None) in told
+    assert md.markdown_to_terminal("[12 pt]{単位=長さ} と [3 a]{unit=m² 赤}", color=False, **options) == "12 pt（≈ 0.0042333 m） と 3 a（300 m²）\n"
+    assert md.markdown_inline_to_terminal("[12 pt]{単位=長さ}", **options) == "12 \x1b[1;38;5;30mpt\x1b[0m\x1b[2m（≈ 0.0042333 m）\x1b[0m"
+    assert md.markdown_to_html("[12 pt]{単位=長さ}", bracketed_spans=True) == '<p>12 <span class="md-unit">pt</span></p>\n'   # no unit_si: the mark alone
+    assert md.markdown_to_html("[12 pt]{単位=}、[12 pt]{色=赤}", bracketed_spans=True).count("<span") == 0              # not this notation: text
+    assert md.markdown_to_html("[12 pt]{単位=長さ}") == "<p>[12 pt]{単位=長さ}</p>\n"                                  # spans off: text
 
 
 def test_mark_units_in_html_marks_a_drawings_units_and_leaves_its_words_and_code_alone():
