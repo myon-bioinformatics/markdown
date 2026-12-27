@@ -206,6 +206,10 @@ SUPPORTED = {
         "the body is ordinary block Markdown: tables, lists, task lists, quotes, > [!NOTE] alerts, rules, "
         "fences with the caller's renderers, footnote references; a heading line there stays paragraph text, "
         "not <h1>-<h6>, and is not listed)",
+        "nested ::: containers by colon count in markdown_to_html / markdown_to_terminal (an opener of N >= 3 colons is closed "
+        "only by an unfenced line of exactly N colons, as a longer fence holds a shorter one: ::::details holds :::samples, "
+        ":::cards, :::details, :::note and :::message; a --- of a nested block does not split the :::cards around it; "
+        "html_to_markdown writes the innermost with 3 colons and each container around with one more)",
         ":::cards label containers in markdown_to_html (cards separated by an unfenced --- line -> one "
         "<div class=\"markdown-cards\"> row of <section class=\"markdown-card\">, each with its ▦ n / N place; "
         "swapped sideways by CSS scroll-snap from cards_stylesheet(), no script; html_to_markdown restores the container)",
@@ -280,7 +284,7 @@ UNSUPPORTED = {
         "GitHub/Obsidian [!type] openers still render as <aside> and win over quotes)",
         "GitLab >>> multiline alert blockquotes (the > [!note] form is generated; "
         "title-less lowercase five-kind markers parse as Obsidian, not a separate GitLab flavor)",
-        "nested alert/callout containers (Obsidian > > [!type], Zenn ::::details, Qiita nested :::)",
+        "nested > alert/callout containers (Obsidian > > [!type])",
         "nested emphasis edge cases (asymmetric delimiter runs, whitespace-adjacent "
         "delimiters -- see fixtures/benchmark/commonmark_examples.toon)",
         "GFM tables without a delimiter row of 3+ hyphens (header-only pipe lines "
@@ -290,11 +294,9 @@ UNSUPPORTED = {
         "(nested tables flatten to cell text; extra spans are ignored; caption text is dropped)",
         "numbered-list task items (1. [ ] stays ordinary <li> text; only -/*/ + markers are tasks)",
         "raw HTML <details> in Markdown (escaped, not passed through; use details() / :::details)",
-        "nested :::details / ::::details containers (the first ::: closes the block)",
-        "nested :::cards / :::samples / :::details inside :::cards or :::samples (the first ::: closes the row; "
-        "card bodies are ordinary block Markdown, as in :::details)",
-        ":::note / :::message inside :::details, :::cards or :::samples (their closing ::: would close the container; "
-        "the opener stays text there, use > [!NOTE])",
+        "a :::details / :::cards / :::samples / :::note / :::message block inside a container written with the same "
+        "number of colons, or with the colons of any container around it (the first unfenced line of that many colons closes the outer one, so the inner opener stays text: "
+        "write the outer with more colons, ::::details around :::note, or use > [!NOTE])",
         "footnote lazy continuation (unindented wrapping stays a new paragraph; "
         "only 2+ space / tab indented continuation is kept). Unused definitions are "
         "dropped. Undefined [^id] stays literal. Duplicate ids: first definition wins",
@@ -396,23 +398,24 @@ _BLOCKQUOTE_ALERT_RE = re.compile(
 )
 _BLOCKQUOTE_PREFIX_RE = re.compile(r"^\s{0,3}>( ?)?(.*)$")
 _QIITA_NOTE_OPEN_RE = re.compile(
-    r"^\s{0,3}:::note(?:\s+(info|warn|alert))?\s*$",
+    r"^\s{0,3}:{3,}note(?:\s+(info|warn|alert))?\s*$",
     re.IGNORECASE,
 )
 _ZENN_MESSAGE_OPEN_RE = re.compile(
-    r"^\s{0,3}:::message(?:\s+(alert))?\s*$",
+    r"^\s{0,3}:{3,}message(?:\s+(alert))?\s*$",
     re.IGNORECASE,
 )
 _DETAILS_OPEN_RE = re.compile(
-    r"^\s{0,3}:::details(?:[ \t]+(.*))?\s*$",
+    r"^\s{0,3}:{3,}details(?:[ \t]+(.*))?\s*$",
     re.IGNORECASE,
 )
 _CARDS_OPEN_RE = re.compile(
-    r"^\s{0,3}:::(cards|samples)(?:[ \t]+(.*))?\s*$",
+    r"^\s{0,3}:{3,}(cards|samples)(?:[ \t]+(.*))?\s*$",
     re.IGNORECASE,
 )
 _CARDS_SPLIT_RE = re.compile(r"^\s*-{3,}\s*$")
-_COLON_CONTAINER_CLOSE_RE = re.compile(r"^\s{0,3}:::\s*$")
+_COLON_CONTAINER_CLOSE_RE = re.compile(r"^\s{0,3}:{3,}\s*$")  # a line of colons alone; it closes the opener with as many
+_COLON_LINE_RE = re.compile(r"^\s{0,3}(:{3,})")
 # The row's accessible name when the author gave none, by container; html_to_markdown reads it back as no label.
 _CARDS_DEFAULT_LABEL = {"cards": "カード", "samples": "見本"}
 _FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]\s]+)\]:[ \t]?(.*)$")
@@ -1155,11 +1158,58 @@ def _skip_fence(lines: list[str], i: int) -> int:
     return i + 1
 
 
-def _details_span_end(lines: list[str], start: int) -> int:
-    """Index after the ``:::details``, ``:::cards`` or ``:::samples`` container opened at ``start`` (only an unfenced ``:::`` closes it)."""
+def _colon_run(line: str) -> int:
+    """How many colons start ``line`` (after its indent): the count that pairs a ``:::`` opener with its closing line."""
+    text = line.lstrip()
+    return len(text) - len(text.lstrip(":"))
+
+
+def _colon_closes(line: str, count: int) -> bool:
+    """Whether ``line`` is the closing line of an opener written with ``count`` colons: exactly as many, alone."""
+    return bool(_COLON_CONTAINER_CLOSE_RE.match(line)) and _colon_run(line) == count
+
+
+def _colon_wrap(bodies: Iterable[str], least: int = 3) -> str:
+    """The colons that wrap ``bodies``: ``least``, or one more than the longest unfenced colon line there (as a longer fence wraps a fence)."""
+    longest = 0
+    for body in bodies:
+        active: str | None = None
+        for line in str(body).split("\n"):
+            fenced = active is not None
+            active, opened, _closed = _advance_fence(active, line)
+            run = None if fenced or opened else _COLON_LINE_RE.match(line)
+            if run:
+                longest = max(longest, len(run.group(1)))
+    return ":" * max(least, longest + 1)
+
+
+def _colon_span_end(lines: list[str], start: int) -> int:
+    """Index after the ``:::`` block opened at ``start``: after the first line of exactly as many colons, or the end.
+
+    A container (``details``, ``cards``, ``samples``) reads fences and is closed only outside one; a ``:::note`` /
+    ``:::message`` alert is closed by the first such line, as its own scan reads it."""
+    count = _colon_run(lines[start])
+    fenced = _details_open_summary(lines[start]) is not None or _cards_open_label(lines[start]) is not None
     i = start + 1
     while i < len(lines):
-        if _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
+        if _colon_closes(lines[i], count):
+            return i + 1
+        if fenced and _FENCE_RE.match(lines[i]):
+            i = _skip_fence(lines, i)
+            continue
+        i += 1
+    return min(i, len(lines))
+
+
+def _details_span_end(lines: list[str], start: int) -> int:
+    """Index after the ``:::details``, ``:::cards`` or ``:::samples`` container opened at ``start``.
+
+    Only an unfenced line of exactly the opener's colons closes it, so a container written with another number of
+    colons lies wholly inside."""
+    count = _colon_run(lines[start])
+    i = start + 1
+    while i < len(lines):
+        if _colon_closes(lines[i], count):
             return i + 1
         _active, opened, _closed = _advance_fence(None, lines[i])
         if opened:
@@ -1210,10 +1260,10 @@ def _rendered_headings(lines: list[str], positions: list) -> list[tuple[int, int
             continue
         if _qiita_note_kind(line) is not None or _zenn_message_kind(line) is not None:
             j = i + 1
-            while j < len(kept) and not _COLON_CONTAINER_CLOSE_RE.match(kept[j]):
+            while j < len(kept) and not _colon_closes(kept[j], _colon_run(line)):
                 j += 1
             found.extend(_rendered_headings(kept[i + 1:j], kept_positions[i + 1:j]))
-            # The closing ``:::`` renders nothing; continuing right after the body gives the same headings.
+            # The closing line renders nothing; continuing right after the body gives the same headings.
             i = j
             continue
         if _details_open_summary(line) is not None or _cards_open_label(line) is not None:
@@ -1807,7 +1857,8 @@ def _colon_container(open_line: str, text: str) -> str:
     body = str(text)
     if body and not body.endswith("\n"):
         body += "\n"
-    return f"{open_line}\n{body}:::\n"
+    colons = _colon_wrap([body])
+    return f"{colons}{open_line.removeprefix(':::')}\n{body}{colons}\n"
 
 
 def _blockquote_alert_markdown(marker: str, text: str) -> str:
@@ -2027,18 +2078,23 @@ def details(summary: str, body: str = "") -> str:
     Raw HTML ``<details>`` in Markdown input stays escaped — this helper is
     the supported way to emit the element.
 
-    Nested ``:::details`` / ``::::details`` is unsupported: the first ``:::``
-    closer ends the block, so ``:::note`` / ``:::message`` openers stay text
-    inside the body.
+    Containers nest as fences do: an opener of N colons (3 or more) is closed
+    only by an unfenced line of exactly N colons, so ``::::details`` holds
+    ``:::samples``, ``:::cards``, ``:::details``, ``:::note`` and
+    ``:::message`` blocks. A block inside must use another number of colons
+    than every container around it (with the same number its opener stays
+    text). A body that has an unfenced line of 3 or more colons is wrapped
+    with one colon more than its longest.
     """
     summary_line = str(summary).replace("\n", " ").strip()
-    opener = f":::details {summary_line}" if summary_line else ":::details"
     body_text = str(body)
+    colons = _colon_wrap([body_text])
+    opener = f"{colons}details {summary_line}" if summary_line else f"{colons}details"
     if not body_text.strip():
-        return f"{opener}\n:::\n"
+        return f"{opener}\n{colons}\n"
     if not body_text.endswith("\n"):
         body_text += "\n"
-    return f"{opener}\n{body_text}:::\n"
+    return f"{opener}\n{body_text}{colons}\n"
 
 
 def cards(items: Iterable[str], label: str = "") -> str:
@@ -2049,8 +2105,9 @@ def cards(items: Iterable[str], label: str = "") -> str:
     :func:`cards_stylesheet` one card shows, the next peeks, and the reader scrolls sideways
     (CSS scroll-snap, no script). ``markdown_to_terminal()`` lists every card under ``── n / N ──``.
     A card body follows the ``:::details`` body contract (ordinary block Markdown: tables, lists,
-    quotes, fenced code with the caller's ``fence_renderers``). Empty items are dropped; nesting is unsupported (the first
-    ``:::`` closes the row), and a ``---`` line outside a fence always starts the next card.
+    quotes, fenced code with the caller's ``fence_renderers``). Empty items are dropped. A ``---`` line outside a fence and outside
+    a nested block starts the next card; blocks nest by colon count as in :func:`details` (``::::cards`` holds
+    ``:::details``), and items with an unfenced line of 3 or more colons are wrapped with one colon more than the longest.
     """
     return _cards_source("cards", items, label)
 
@@ -2070,11 +2127,12 @@ def samples(items: Iterable[str], label: str = "") -> str:
 
 def _cards_source(kind: str, items: Iterable[str], label: str) -> str:
     label_line = str(label).replace("\n", " ").strip()
-    opener = f":::{kind} {label_line}" if label_line else f":::{kind}"
     bodies = [text.strip("\n") for text in (str(item) for item in items) if text.strip()]
+    colons = _colon_wrap(bodies)
+    opener = f"{colons}{kind} {label_line}" if label_line else f"{colons}{kind}"
     if not bodies:
-        return f"{opener}\n:::\n"
-    return opener + "\n" + "\n---\n".join(bodies) + "\n:::\n"
+        return f"{opener}\n{colons}\n"
+    return opener + "\n" + "\n---\n".join(bodies) + f"\n{colons}\n"
 
 
 def footnote_ref(ident: str) -> str:
@@ -4438,9 +4496,7 @@ def _dom_details_to_markdown(node: HtmlNode) -> str:
             body_nodes.append(child)
     body_root = HtmlNode("root", children=body_nodes)
     body = html_to_markdown(dom_to_html(body_root)).strip()
-    if body:
-        return f":::details {summary}\n{body}\n:::\n"
-    return f":::details {summary}\n:::\n"
+    return details(summary, body)
 
 
 def dom_to_markdown(node: HtmlNode) -> str:
@@ -4546,6 +4602,11 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
                 if child.tag in ("ul", "ol"):
                     listed(child, depth + 1)
 
+    def containers_deep(node: HtmlNode) -> int:
+        """How many ``:::`` containers are nested at ``node``, itself included: the innermost is written with three colons."""
+        own = node.tag == "details" or _is_cards_row(node.tag, node.attrs.get("class"))
+        return own + max((containers_deep(child) for child in node.children if child.kind == "element"), default=0)
+
     def walk(nodes: list[HtmlNode], kind: str = "text") -> None:
         for node in nodes:
             if node.kind == "text":
@@ -4578,20 +4639,22 @@ def markdown_to_blocks(content: str) -> list[dict[str, Any]]:
                 said("quote", [HtmlNode("text", text=f"[!{node.attrs['data-alert']}]"), *(
                     part for child in told for part in (HtmlNode("element", tag="br"), *child.children))])
             elif node.tag == "details":                      # a :::details container: its two lines as typed, its body as blocks
-                said("text", [HtmlNode("text", text=":::details " + " ".join(
+                colons = ":" * (2 + containers_deep(node))  # one colon more than the containers it holds, so they nest
+                said("text", [HtmlNode("text", text=f"{colons}details " + " ".join(
                     html_text_content(child) for child in node.children if child.tag == "summary").strip())])
                 walk([child for child in node.children if child.tag != "summary"], kind)
-                said("text", [HtmlNode("text", text=":::")])
+                said("text", [HtmlNode("text", text=colons)])
             elif _is_cards_row(node.tag, node.attrs.get("class")):  # a :::cards row: its lines as typed, each card's body as blocks
                 label = node.attrs.get("aria-label", "")
                 row_kind = _cards_row_kind(node.attrs.get("class"))
-                said("text", [HtmlNode("text", text=f":::{row_kind} " + ("" if label == _CARDS_DEFAULT_LABEL[row_kind] else label))])
+                colons = ":" * (2 + containers_deep(node))
+                said("text", [HtmlNode("text", text=f"{colons}{row_kind} " + ("" if label == _CARDS_DEFAULT_LABEL[row_kind] else label))])
                 for number, card in enumerate(child for child in node.children if child.tag == "section"
                                               and "markdown-card-written" not in child.attrs.get("class", "")):  # derived
                     if number:
                         said("text", [HtmlNode("text", text="---")])
                     walk([child for child in card.children if "markdown-card-count" not in child.attrs.get("class", "")], kind)
-                said("text", [HtmlNode("text", text=":::")])
+                said("text", [HtmlNode("text", text=colons)])
             elif node.tag == "section" and "footnotes" in node.attrs.get("class", ""):
                 walk(node.children, "footnotes")
             elif node.tag == "p":
@@ -5058,10 +5121,7 @@ class _HTMLToMarkdownParser(HTMLParser):
                     del self.parts[start:]
                     body = _collapse_blank_runs(body, 1).strip()
                     summary = str(current.get("summary") or "Details")
-                    if body:
-                        self._emit(f"\n\n:::details {summary}\n{body}\n:::\n\n")
-                    else:
-                        self._emit(f"\n\n:::details {summary}\n:::\n\n")
+                    self._emit("\n\n" + details(summary, body) + "\n")
         elif tag == "blockquote":
             if self._blockquote_paragraphs:
                 self._blockquote_paragraphs.pop()
@@ -5382,36 +5442,51 @@ def _footnotes_section_html(
     return "\n".join(items)
 
 
-def _container_bodies(lines: list[str], start: int, *, split: bool = False) -> tuple[list[list[str]], int]:
+def _container_bodies(lines: list[str], start: int, *, split: bool = False,
+                      taken: frozenset[int] = frozenset()) -> tuple[list[list[str]], int]:
     """The body lines of the ``:::`` container opened at ``start``, and the index after it.
 
-    Only an unfenced ``:::`` closes the container (fences as the shared scanner reads them), so containers do not nest.
-    One body, or with ``split`` (``:::cards``) one per run between unfenced ``---`` lines. The caller renders each body
-    with the block renderer of the document it sits in.
+    Only an unfenced line of exactly the opener's colons closes the container (fences as the shared scanner reads
+    them), so a block opened with another number of colons nests in the body. One body, or with ``split``
+    (``:::cards``) one per run between ``---`` lines that are outside a fence and outside such a nested block
+    (``taken``: the colon counts of the containers around, whose openers are text here). The caller renders each
+    body with the block renderer of the document it sits in.
     """
+    count = _colon_run(lines[start])
     i = start + 1
-    bodies: list[list[str]] = [[]]
+    body: list[str] = []
     while i < len(lines):
         line = lines[i]
-        if _COLON_CONTAINER_CLOSE_RE.match(line):
+        if _colon_closes(line, count):
             i += 1
             break
         active, opened, _ = _advance_fence(None, line)
-        if opened:
-            bodies[-1].append(line)
-            i += 1
-            while i < len(lines):
-                bodies[-1].append(lines[i])
-                active, _, closed = _advance_fence(active, lines[i])
-                i += 1
-                if closed:
-                    break
-            continue
-        if split and _CARDS_SPLIT_RE.match(line):
-            bodies.append([])
-        else:
-            bodies[-1].append(line)
+        body.append(line)
         i += 1
+        while opened and i < len(lines):
+            body.append(lines[i])
+            active, _, closed = _advance_fence(active, lines[i])
+            i += 1
+            if closed:
+                break
+    if not split:
+        return [body], i
+    bodies: list[list[str]] = [[]]
+    k = 0
+    while k < len(body):
+        line = body[k]
+        if _FENCE_RE.match(line):
+            end = min(_skip_fence(body, k), len(body))
+        elif _is_alert_block_open(line) and line.lstrip().startswith(":::") and _colon_run(line) not in taken | {count}:
+            end = _colon_span_end(body, k)
+        elif _CARDS_SPLIT_RE.match(line):
+            bodies.append([])
+            k += 1
+            continue
+        else:
+            end = k + 1
+        bodies[-1].extend(body[k:end])
+        k = end
     return bodies, i
 
 
@@ -5420,11 +5495,11 @@ def _consume_details(
     start: int,
     summary: str,
     render_inline,
-    render_body: Callable[[list[str]], list[str]],
+    render_body: Callable[..., list[str]],
 ) -> tuple[str, int]:
     """``:::details`` as ``<details><summary>``; ``render_body`` renders the body lines as blocks of the same document."""
     bodies, i = _container_bodies(lines, start)
-    parts = ["<details>", f"<summary>{render_inline(summary)}</summary>", *render_body(bodies[0]), "</details>"]
+    parts = ["<details>", f"<summary>{render_inline(summary)}</summary>", *render_body(bodies[0], _colon_run(lines[start])), "</details>"]
     return "\n".join(parts), i
 
 
@@ -5434,6 +5509,7 @@ def _consume_cards(
     label: str,
     render_body: Callable[..., list[str]],
     kind: str = "cards",
+    taken: frozenset[int] = frozenset(),
 ) -> tuple[str, int]:
     """``:::cards`` as one sideways row: a card per run between unfenced ``---`` lines, empty runs dropped.
 
@@ -5441,11 +5517,12 @@ def _consume_cards(
     ``:::samples`` (``kind``) is the same row, and every card with a fence that a fence renderer drew is followed by
     a written card: those fences as ordinary code blocks under ``✍ language``, with a place of its own.
     """
-    bodies, i = _container_bodies(lines, start, split=True)
+    count = _colon_run(lines[start])
+    bodies, i = _container_bodies(lines, start, split=True, taken=taken)
     shown: list[tuple[str, list[str]]] = []
     for lines_of_card in bodies:
         drawn: list[tuple[str, str]] = []  # (language, source) of each fence a renderer drew, as render_body met them
-        body = render_body(lines_of_card, drawn) if kind == "samples" else render_body(lines_of_card)
+        body = render_body(lines_of_card, count, drawn) if kind == "samples" else render_body(lines_of_card, count)
         if not body:
             continue
         shown.append(("", body))
@@ -5583,11 +5660,12 @@ def _consume_colon_alert(
 ) -> tuple[str, int]:
     i = start + 1
     body_lines: list[str] = []
-    while i < len(lines) and not _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
+    count = _colon_run(lines[start])
+    while i < len(lines) and not _colon_closes(lines[i], count):
         body_lines.append(lines[i])
         i += 1
     body_positions = positions[start + 1:i] if positions is not None else None
-    if i < len(lines) and _COLON_CONTAINER_CLOSE_RE.match(lines[i]):
+    if i < len(lines):  # the closing line
         i += 1
     title = kind.upper()
     html = _alert_aside_html(
@@ -6218,11 +6296,15 @@ def markdown_to_html(content: str, *, raw_html: bool = False, attr_list: bool = 
       lists, task lists, quotes, ``> [!NOTE]`` alerts, rules, definition
       lists, fenced code). A heading line in the body stays paragraph text
       as before (``## x`` as typed), not ``<h1>``–``<h6>``: it has no id
-      and ``table_of_contents()`` does not list it. Only an unfenced ``:::``
-      closes the container, so containers do not nest and ``:::note`` /
-      ``:::message`` openers stay text inside it. Raw HTML ``<details>``
+      and ``table_of_contents()`` does not list it. An opener of N colons
+      (3 or more) is closed only by an unfenced line of exactly N colons, so
+      containers nest as fences do: ``::::details`` holds ``:::samples``,
+      ``:::cards``, ``:::details``, ``:::note`` and ``:::message`` blocks
+      (``:::note`` / ``:::message`` count their colons the same way). A block
+      inside must use another number of colons than every container around
+      it; with the same number its opener stays text. Raw HTML ``<details>``
       stays escaped. ``:::cards`` bodies follow the same contract, one per run
-      between unfenced ``---`` lines. ``:::samples`` is ``:::cards`` whose
+      between ``---`` lines outside a fence and outside a nested block. ``:::samples`` is ``:::cards`` whose
       row is ``<div class="markdown-cards markdown-samples">`` and where a card
       with a fence that ``fence_renderers`` drew is followed by a card
       (``markdown-card markdown-card-written``) showing that fence as written.
@@ -6377,16 +6459,16 @@ def _inline_html(text: str, footnote_defs: dict[str, str], footnote_order: list[
 
 def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], str]],
                           context: tuple[dict, list] | None = None,
-                          container: tuple[dict, list, set, bool] | None = None) -> str:
+                          container: tuple[dict, list, set, frozenset] | None = None) -> str:
     """Render a Markdown run with optional document-wide heading positions.
 
     ``container`` is given for the body of a ``:::details`` / ``:::cards`` container: the footnote definitions, order and
-    seen references of the document it sits in, and whether a ``:::`` line is text. The body is then rendered by this
-    same block loop and shares the document's footnote numbering, writes no footnote section of its own, opens no
-    ``:::`` block (the first unfenced ``:::`` already closed the container) and leaves a heading line as paragraph
+    seen references of the document it sits in, and the colon counts of the containers around it. The body is then rendered by this
+    same block loop and shares the document's footnote numbering, writes no footnote section of its own, opens a
+    ``:::`` block only with another number of colons than those (a line of exactly a container's colons already closed it) and leaves a heading line as paragraph
     text (the heading scan lists none there, and every ``<h1>``–``<h6>`` of a document has a table-of-contents
     entry). A ``> [!NOTE]`` alert in such a body renders its own body the same way, with the footnotes of an alert
-    body anywhere (none) and its ``:::`` blocks open."""
+    body anywhere (none) and every ``:::`` block open."""
     # Sanitize before all parsing paths, including fenced code: html.escape
     # leaves NUL intact, and input must not forge internal NUL placeholders.
     heading_slugs, line_positions = context if context is not None else (None, None)
@@ -6397,33 +6479,34 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         lines, footnote_defs = _collect_footnote_definitions(source_lines, source_index)
         footnote_order: list[str] = []
         footnote_ref_seen: set[str] = set()
+        taken: frozenset[int] = frozenset()
     else:  # the document already took its definitions out of these lines
         lines, source_index = source_lines, list(range(len(source_lines)))
-        footnote_defs, footnote_order, footnote_ref_seen, colon_is_text = container
+        footnote_defs, footnote_order, footnote_ref_seen, taken = container
     positions = line_positions if line_positions is None else [line_positions[k] for k in source_index]
     heading_context = None if heading_slugs is None else (heading_slugs, positions)
     out: list[str] = []
     i = 0
     in_list: str | None = None
 
-    def render_body(body: list[str], drawn: list[tuple[str, str]] | None = None) -> list[str]:
-        """A container body as blocks of this document (same fence renderers, options and footnotes).
+    def render_body(body: list[str], count: int, drawn: list[tuple[str, str]] | None = None) -> list[str]:
+        """The body of a container opened with ``count`` colons, as blocks of this document (same fence renderers, options and footnotes).
 
         ``drawn`` (``:::samples``) receives the language and source of each fence that a renderer drew."""
         html = _markdown_to_html_run("\n".join(body), renderers if drawn is None else _recording_renderers(renderers, drawn),
-                                     None, (footnote_defs, footnote_order, footnote_ref_seen, True))
+                                     None, (footnote_defs, footnote_order, footnote_ref_seen, taken | {count}))
         return [html.removesuffix("\n")] if html else []
 
     def render_alert_body(body: str) -> str:
-        return _markdown_to_html_run(body, {}, None, ({}, [], set(), False))
+        return _markdown_to_html_run(body, {}, None, ({}, [], set(), frozenset()))
 
     def heading_at(text: str) -> re.Match[str] | None:
         """An ATX heading line, outside a container: inside one it stays paragraph text, as the heading scan reads it."""
         return _HEADING_RE.match(text) if container is None else None
 
     def colon_open(text: str) -> bool:
-        """A ``:::`` line that opens a block here: none inside a container, whose first ``:::`` closes it."""
-        return (container is None or not colon_is_text) and text.lstrip().startswith(":::")
+        """A ``:::`` line that opens a block here: not with the colons of a container around, whose closing line cut the body."""
+        return text.lstrip().startswith(":::") and _colon_run(text) not in taken
 
     def close_list() -> None:
         nonlocal in_list
@@ -6642,7 +6725,7 @@ def _markdown_to_html_run(content: str, renderers: Mapping[str, Callable[[str], 
         cards_label = _cards_open_label(line) if colon_open(line) else None
         if cards_label is not None:
             close_list()
-            html, i = _consume_cards(lines, i, cards_label, render_body, _cards_open_kind(line))
+            html, i = _consume_cards(lines, i, cards_label, render_body, _cards_open_kind(line), taken)
             if html:
                 out.append(html)
             continue
@@ -8197,8 +8280,9 @@ def _terminal_render(
             summary = _details_open_summary(block[1]) or "詳細"
             inner: list[str] = []
             index += 1
+            count = _colon_run(block[1])
             while index < len(blocks):
-                if blocks[index][0] == "para" and _COLON_CONTAINER_CLOSE_RE.match(blocks[index][1]):
+                if blocks[index][0] == "para" and _colon_closes(blocks[index][1], count):
                     break
                 inner.append(_terminal_block_source(blocks[index]))
                 index += 1
@@ -8211,10 +8295,17 @@ def _terminal_render(
             samples_row = _cards_open_kind(block[1]) == "samples"
             decks: list[list[str]] = [[]]
             index += 1
+            count = _colon_run(block[1])
+            nested = 0  # the colons of a block open inside the card (another number than the row's): its --- is its own
             while index < len(blocks):
-                if blocks[index][0] == "para" and _COLON_CONTAINER_CLOSE_RE.match(blocks[index][1]):
+                text = blocks[index][1] if blocks[index][0] == "para" else ""
+                if not nested and _colon_closes(text, count):
                     break
-                if blocks[index][0] == "hr" and _CARDS_SPLIT_RE.match(blocks[index][1]):
+                if nested and _colon_closes(text, nested):
+                    nested = 0
+                elif not nested and text.lstrip().startswith(":::") and _is_alert_block_open(text) and _colon_run(text) != count:
+                    nested = _colon_run(text)
+                if not nested and blocks[index][0] == "hr" and _CARDS_SPLIT_RE.match(blocks[index][1]):
                     decks.append([])
                 else:
                     decks[-1].append(_terminal_block_source(blocks[index]))
