@@ -798,6 +798,186 @@ def test_cards_generator_shape() -> None:
     assert _cards_html(md.cards(["one", "```toon\nx\n```"], "L")).count("<section") == 2
 
 
+# ─── :::samples — :::cards, and a drawn figure is followed by the notation that drew it ───
+
+SAMPLES_SOURCE = (
+    ":::samples 図と書き方\n"
+    "分数の**図**。\n"
+    "\n"
+    "```toon\n"
+    "a: <b> & 1\n"
+    "---\n"
+    "```\n"
+    "---\n"
+    "図のないカード。\n"
+    "\n"
+    "```python\n"
+    "print(1)\n"
+    "```\n"
+    "---\n"
+    "```toon\n"
+    "b: 2\n"
+    "```\n"
+    ":::\n"
+    "\n"
+    "後の段落。\n"
+)
+
+
+def _figure(body: str) -> str:
+    return f"<figure>図{len(body)}</figure>"
+
+
+def test_samples_put_the_written_fence_after_each_drawn_card() -> None:
+    assert _cards_html(SAMPLES_SOURCE, fence_renderers={"toon": _figure}) == (
+        '<div class="markdown-cards markdown-samples" role="group" aria-label="図と書き方" tabindex="0">\n'
+        '<section class="markdown-card" aria-label="1 / 5"><p>分数の<strong>図</strong>。</p>\n'
+        "<figure>図14</figure>\n"
+        '<p class="markdown-card-count">▦ 1 / 5</p></section>\n'
+        '<section class="markdown-card markdown-card-written" aria-label="2 / 5"><p class="markdown-card-source">✍ toon</p>\n'
+        '<pre><code data-language="toon">a: &lt;b&gt; &amp; 1\n---\n</code></pre>\n'
+        '<p class="markdown-card-count">▦ 2 / 5</p></section>\n'
+        '<section class="markdown-card" aria-label="3 / 5"><p>図のないカード。</p>\n'  # no drawn fence: no written card,
+        '<pre><code class="language-python">print(1)\n</code></pre>\n'               # and plain code is not repeated
+        '<p class="markdown-card-count">▦ 3 / 5</p></section>\n'
+        '<section class="markdown-card" aria-label="4 / 5"><figure>図4</figure>\n'
+        '<p class="markdown-card-count">▦ 4 / 5</p></section>\n'
+        '<section class="markdown-card markdown-card-written" aria-label="5 / 5"><p class="markdown-card-source">✍ toon</p>\n'
+        '<pre><code data-language="toon">b: 2\n</code></pre>\n'
+        '<p class="markdown-card-count">▦ 5 / 5</p></section>\n'
+        "</div>\n"
+        "<p>後の段落。</p>\n"
+    )
+
+
+def test_samples_written_card_is_the_fence_as_written_and_not_an_undrawn_code_block() -> None:
+    fence = "```toon\na: <b> & 1\n---\n```\n"
+    html = _cards_html(f":::samples\n{fence}:::\n", fence_renderers={"toon": _figure})
+    # as written, but marked data-language: a language-* block is how an UNdrawn fence looks, and callers test for that
+    assert md.markdown_to_html(fence).removesuffix("\n").replace('class="language-toon"', 'data-language="toon"') in html and "language-toon" not in html
+    # One card with a drawn fence is two cards, so both say their place.
+    assert html.count("<section") == 2 and "▦ 1 / 2" in html and "▦ 2 / 2" in html and 'aria-label="見本"' in html
+
+
+def test_samples_two_drawn_languages_share_one_written_card_in_order() -> None:
+    source = ":::samples\n```toon\nt1\n```\n\n```text\nplain\n```\n\n```flow\nf\n```\n\n```toon\nt2\n```\n:::\n"
+    html = _cards_html(source, fence_renderers={"toon": _figure, "flow": _figure})
+    assert html.count("<section") == 2
+    written = html.split('<section class="markdown-card markdown-card-written" aria-label="2 / 2">')[1]
+    assert written == (
+        '<p class="markdown-card-source">✍ toon・flow</p>\n'
+        '<pre><code data-language="toon">t1\n</code></pre>\n'
+        '<pre><code data-language="flow">f\n</code></pre>\n'
+        '<pre><code data-language="toon">t2\n</code></pre>\n'
+        '<p class="markdown-card-count">▦ 2 / 2</p></section>\n</div>\n'
+    )
+    assert "plain" not in written
+    # Drawn means the renderer was called for the fence: an info string beyond the language or a fence left open stays code.
+    for undrawn in (":::samples\n```toon extra\nx\n```\n:::\n", ":::samples\n```toon\nx\n"):
+        assert "markdown-card-written" not in _cards_html(undrawn, fence_renderers={"toon": _figure})
+
+
+def test_samples_without_renderers_are_cards_with_another_class_and_default_name() -> None:
+    for options in ({}, {"fence_renderers": {"mermaid": _figure}}):
+        as_samples = _cards_html(CARDS_SOURCE.replace(":::cards", ":::samples"), **options)
+        assert as_samples == _cards_html(**options).replace('class="markdown-cards"', 'class="markdown-cards markdown-samples"')
+    assert _cards_html(":::samples\nonly\n:::\n") == _cards_html(":::cards\nonly\n:::\n").replace(
+        'class="markdown-cards" role="group" aria-label="カード"', 'class="markdown-cards markdown-samples" role="group" aria-label="見本"')
+    assert "markdown-card-written" not in _cards_html(fence_renderers={"toon": _figure})  # :::cards never adds one
+    assert "markdown-samples" not in _cards_html()
+
+
+def test_samples_follow_the_container_rules_of_cards() -> None:
+    drawn = {"fence_renderers": {"toon": _figure}}
+    assert _cards_html(":::samples\n:::\n\nafter\n", **drawn) == "<p>after</p>\n"
+    assert _cards_html("before\n:::samples\na\n").startswith('<p>before</p>\n<div class="markdown-cards markdown-samples"')
+    assert _cards_html(":::samples\na\n:::cards\nb\n:::\n").count("<section") == 1  # no nesting: the opener is text
+    source = ":::samples\n## inside\n:::\n\n## outside\n"
+    assert "<h2" not in md.markdown_to_html(source, heading_ids=True).split("</div>")[0]
+    assert "inside" not in md.table_of_contents(source) and "outside" in md.table_of_contents(source)
+    raw = md.markdown_to_html(SAMPLES_SOURCE, raw_html=True, **drawn)
+    assert raw == _cards_html(SAMPLES_SOURCE, **drawn)
+    numbered = _cards_html("前[^a]\n\n:::samples\n```toon\nx\n```\n\n中[^b]\n:::\n\n[^a]: A\n[^b]: B\n", **drawn)
+    assert numbered.count('id="fnref-b"') == 1 and numbered.count("<section") == 3  # 2 cards and the footnotes
+
+
+def test_samples_terminal_projection() -> None:
+    renderers = {"toon": lambda body: "図: " + body.split("\n")[0]}
+    assert md.markdown_to_terminal(SAMPLES_SOURCE, color=False, fence_renderers=renderers) == (
+        "▦ 図と書き方（5）\n"
+        "── 1 / 5 ──\n"
+        "  分数の図。\n"
+        "\n"
+        "  図: a: <b> & 1\n"
+        "\n"
+        "── 2 / 5 ✍ toon ──\n"
+        "  ┌─ toon\n"
+        "  │ a: <b> & 1\n"
+        "  │ ---\n"
+        "  └─\n"
+        "\n"
+        "── 3 / 5 ──\n"
+        "  図のないカード。\n"
+        "\n"
+        "  ┌─ python\n"
+        "  │ print(1)\n"
+        "  └─\n"
+        "\n"
+        "── 4 / 5 ──\n"
+        "  図: b: 2\n"
+        "\n"
+        "── 5 / 5 ✍ toon ──\n"
+        "  ┌─ toon\n"
+        "  │ b: 2\n"
+        "  └─\n"
+        "\n"
+        "後の段落。\n"
+    )
+    as_cards = md.markdown_to_terminal(SAMPLES_SOURCE.replace(":::samples", ":::cards"), color=False)
+    assert md.markdown_to_terminal(SAMPLES_SOURCE, color=False) == as_cards  # nothing drawn: the cards projection
+    declined = md.markdown_to_terminal(SAMPLES_SOURCE, color=False, fence_renderers={"toon": lambda body: None})
+    assert declined == as_cards  # a renderer with no text form drew nothing
+    assert "\x1b[2m── 2 / 5 ✍ toon ──\x1b[0m" in md.markdown_to_terminal(SAMPLES_SOURCE, fence_renderers=renderers)
+
+
+def test_samples_round_trip_drops_the_written_cards() -> None:
+    html = _cards_html(SAMPLES_SOURCE, fence_renderers={"toon": lambda body: "<p>図</p>"})
+    back = md.html_to_markdown(html)
+    assert back == ":::samples 図と書き方\n分数の**図**。\n\n図\n---\n図のないカード。\n\n```\nprint(1)\n```\n---\n図\n:::\n\n後の段落。\n"
+    assert md.dom_to_markdown(md.parse_html_dom(html)) == back
+    again = _cards_html(back, fence_renderers={"toon": _figure})
+    assert again.count("<section") == 3 and "markdown-card-written" not in again  # a figure's HTML is not its fence again
+    assert md.html_to_markdown(again) == back
+    assert md.html_to_markdown(_cards_html(":::samples\nonly\n:::\n")) == ":::samples\nonly\n:::\n"  # the default name is not a label
+    assert md.html_to_markdown(_cards_html(":::samples 見本\nonly\n:::\n")) == ":::samples\nonly\n:::\n"
+    assert md.html_to_markdown(_cards_html(":::samples カード\nonly\n:::\n")) == ":::samples カード\nonly\n:::\n"
+    assert md.html_to_markdown(_cards_html(":::cards 見本\nonly\n:::\n")) == ":::cards 見本\nonly\n:::\n"
+    plain = _cards_html(CARDS_SOURCE.replace(":::cards 見本", ":::samples L"))
+    assert md.html_to_markdown(plain) == md.html_to_markdown(_cards_html()).replace(":::cards 見本", ":::samples L")
+    blocks = md.markdown_to_blocks(":::samples L\na **b**\n---\nc\n:::\n\nafter\n")
+    assert [block["text"] for block in blocks] == [":::samples L", "a b", "---", "c", ":::", "after"]
+    written = ('<div class="markdown-cards markdown-samples" aria-label="L"><section class="markdown-card"><p>a</p></section>'
+               '<section class="markdown-card markdown-card-written"><p class="markdown-card-source">✍ toon</p>'
+               "<pre><code>x</code></pre></section></div>")
+    assert md.html_to_markdown(written) == ":::samples L\na\n:::\n"
+    assert md.dom_to_markdown(md.parse_html_dom(written)) == ":::samples L\na\n:::\n"
+
+
+def test_samples_generator_and_stylesheet() -> None:
+    assert md.samples(["a", "b\n"], "見本") == ":::samples 見本\na\n---\nb\n:::\n"
+    assert md.samples(["a", "", " \n", "b"]) == ":::samples\na\n---\nb\n:::\n"
+    assert md.samples([], "L\nM") == ":::samples L M\n:::\n"
+    assert "samples" in md.__all__
+    html = _cards_html(md.samples(["one", "```toon\nx\n```"], "L"), fence_renderers={"toon": _figure})
+    assert html.count("<section") == 3 and html.count("markdown-card-written") == 1
+    css = md.cards_stylesheet()
+    assert ".markdown-card-source { margin: 0 0 8px; font-size: .875em; opacity: .8; }" in css
+    assert ".markdown-card pre { max-width: 100%; overflow-x: auto; }" in css  # the written fence scrolls inside its card
+    assert "markdown-samples" not in css  # the row is a cards row: no rule of its own
+    for features in (md.SUPPORTED, md.UNSUPPORTED):
+        assert any(":::samples" in line for lines in features.values() for line in lines)
+
+
 def test_details_output_is_unchanged_by_the_shared_container_body() -> None:
     source = ":::details 見本 **b**\n本文 *i*\n続き\n\n```toon\na: 1\n```\n\n---\n\n後\n:::\n\n次\n"
     assert md.markdown_to_html(source) == (  # pinned before :::cards shared its body code; --- is a rule since bodies are blocks
