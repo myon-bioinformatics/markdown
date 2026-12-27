@@ -17,7 +17,7 @@ Markdown/TOON source and its HTML and character-terminal projections.
 
 - **mdterm** is the closest external neighbour to `markdown_to_terminal()`:
   the same "draw with characters" route, packaged as a viewer. A
-  same-manuscript comparison on 2026-12-27 (width 80, pipe output) found
+  same-manuscript comparison on 2026-12-27 (width 80 columns, pipe output) found
   its GFM table rendering comparable, math and footnotes weaker than this
   repository's renderer, and Mermaid drawn where this renderer still shows
   source. Its interactive TUI behaviour (checkbox saving, label jumps) was
