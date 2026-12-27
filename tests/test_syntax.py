@@ -835,7 +835,7 @@ def test_samples_put_the_written_fence_after_each_drawn_card() -> None:
         "<figure>図14</figure>\n"
         '<p class="markdown-card-count">▦ 1 / 5</p></section>\n'
         '<section class="markdown-card markdown-card-written" aria-label="2 / 5"><p class="markdown-card-source">✍ toon</p>\n'
-        '<pre><code class="language-toon">a: &lt;b&gt; &amp; 1\n---\n</code></pre>\n'
+        '<pre><code data-language="toon">a: &lt;b&gt; &amp; 1\n---\n</code></pre>\n'
         '<p class="markdown-card-count">▦ 2 / 5</p></section>\n'
         '<section class="markdown-card" aria-label="3 / 5"><p>図のないカード。</p>\n'  # no drawn fence: no written card,
         '<pre><code class="language-python">print(1)\n</code></pre>\n'               # and plain code is not repeated
@@ -843,17 +843,18 @@ def test_samples_put_the_written_fence_after_each_drawn_card() -> None:
         '<section class="markdown-card" aria-label="4 / 5"><figure>図4</figure>\n'
         '<p class="markdown-card-count">▦ 4 / 5</p></section>\n'
         '<section class="markdown-card markdown-card-written" aria-label="5 / 5"><p class="markdown-card-source">✍ toon</p>\n'
-        '<pre><code class="language-toon">b: 2\n</code></pre>\n'
+        '<pre><code data-language="toon">b: 2\n</code></pre>\n'
         '<p class="markdown-card-count">▦ 5 / 5</p></section>\n'
         "</div>\n"
         "<p>後の段落。</p>\n"
     )
 
 
-def test_samples_written_card_matches_the_ordinary_code_block_of_the_same_fence() -> None:
+def test_samples_written_card_is_the_fence_as_written_and_not_an_undrawn_code_block() -> None:
     fence = "```toon\na: <b> & 1\n---\n```\n"
     html = _cards_html(f":::samples\n{fence}:::\n", fence_renderers={"toon": _figure})
-    assert md.markdown_to_html(fence).removesuffix("\n") in html  # the path of a fence that nothing draws
+    # as written, but marked data-language: a language-* block is how an UNdrawn fence looks, and callers test for that
+    assert md.markdown_to_html(fence).removesuffix("\n").replace('class="language-toon"', 'data-language="toon"') in html and "language-toon" not in html
     # One card with a drawn fence is two cards, so both say their place.
     assert html.count("<section") == 2 and "▦ 1 / 2" in html and "▦ 2 / 2" in html and 'aria-label="見本"' in html
 
@@ -865,9 +866,9 @@ def test_samples_two_drawn_languages_share_one_written_card_in_order() -> None:
     written = html.split('<section class="markdown-card markdown-card-written" aria-label="2 / 2">')[1]
     assert written == (
         '<p class="markdown-card-source">✍ toon・flow</p>\n'
-        '<pre><code class="language-toon">t1\n</code></pre>\n'
-        '<pre><code class="language-flow">f\n</code></pre>\n'
-        '<pre><code class="language-toon">t2\n</code></pre>\n'
+        '<pre><code data-language="toon">t1\n</code></pre>\n'
+        '<pre><code data-language="flow">f\n</code></pre>\n'
+        '<pre><code data-language="toon">t2\n</code></pre>\n'
         '<p class="markdown-card-count">▦ 2 / 2</p></section>\n</div>\n'
     )
     assert "plain" not in written

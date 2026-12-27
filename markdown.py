@@ -5450,7 +5450,7 @@ def _consume_cards(
         if drawn:
             languages = "・".join(dict.fromkeys(language for language, _source in drawn))
             shown.append((" markdown-card-written", [f'<p class="markdown-card-source">✍ {html_module.escape(languages)}</p>',
-                                                     *(_code_block_html(language, source) for language, source in drawn)]))
+                                                     *(_written_block_html(language, source) for language, source in drawn)]))
     if not shown:
         return "", i
     name = html_module.escape(label or _CARDS_DEFAULT_LABEL[kind], quote=True)
@@ -5468,6 +5468,14 @@ def _code_block_html(lang: str, source: str) -> str:
     """A fenced code block as ``markdown_to_html`` writes it when no renderer draws the fence."""
     cls = f' class="language-{html_module.escape(lang)}"' if lang else ""
     return f"<pre><code{cls}>{_escape_html_text(source)}\n</code></pre>"
+
+
+def _written_block_html(lang: str, source: str) -> str:
+    """A drawn fence shown as written in a ``:::samples`` card: ``data-language``, not a ``language-*`` class.
+
+    A ``language-*`` code block is how an undrawn fence looks, and callers test for it; this one was drawn.
+    """
+    return f'<pre><code data-language="{html_module.escape(lang)}">{_escape_html_text(source)}\n</code></pre>'
 
 
 def _recording_renderers(renderers: Mapping[str, Callable[[str], Any]], drawn: list[tuple[str, str]]) -> dict[str, Callable[[str], Any]]:
