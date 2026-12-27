@@ -180,8 +180,34 @@ document's own block renderer: GFM tables, lists, task lists, quotes,
 they do outside (HTML, terminal, and back through `html_to_markdown()`). A
 heading line in a body stays paragraph text (`## x` as typed: no `<h1>`–`<h6>`,
 no id, not listed by `table_of_contents()`; use `**bold**` for a title there),
-and the first unfenced `:::` closes the container, so `:::note` / `:::message`
-stay text inside it.
+and a block inside must be written with another number of colons (below).
+
+🪆 Containers nest the way fences do (a four-backtick fence holds three-backtick
+ones): an opener of N ≥ 3 colons is closed only by an unfenced line of exactly
+N colons, and lines with another number of colons belong to the body. This
+covers `details`, `cards`, `samples`, `:::note` and `:::message`.
+
+```markdown
+::::details 見本と書き方（3）
+:::samples 見本
+1枚目
+---
+2枚目
+:::
+::::
+```
+
+renders `<details>` holding the samples row; `::::cards` holds `:::details`
+(a `---` inside the nested block stays its own rule and does not start a card),
+`:::::details` > `::::cards` > `:::details` works the same, and `:::note` /
+`:::message` render inside `::::details`. Limit: a block must use another
+number of colons than every container around it. With the same number the
+first such line closes the outer container and the inner opener stays text, as
+before (`:::note` inside `:::details`). `html_to_markdown()` writes the
+innermost container with three colons and each one around it with one more;
+`details()`, `cards()` and `samples()` do the same when a body already holds
+an unfenced line of three or more colons (otherwise their output is unchanged).
+In the terminal each level indents by two more columns.
 
 Callback HTML is trusted by the
 caller, not a generic raw-HTML opt-in. Block IAL is supported. For trusted
@@ -194,7 +220,7 @@ without rebuilding its sections or cards. Raw HTML remains escaped by default.
 ▦ Several examples or figures can share one place instead of stacking down the
 page: `:::cards label` holds cards separated by an unfenced `---` line (bodies
 follow the `:::details` contract: ordinary block Markdown, registered fences
-included; no nesting).
+included; nesting by colon count as above).
 `markdown_to_html()` writes one `<div class="markdown-cards">` row of
 `<section class="markdown-card">`, each ending with its place (`▦ 1 / 3`).
 With `cards_stylesheet()` (part of `default_stylesheet()`) one card shows, the

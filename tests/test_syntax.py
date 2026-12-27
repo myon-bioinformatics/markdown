@@ -962,6 +962,172 @@ def test_samples_round_trip_drops_the_written_cards() -> None:
     assert md.html_to_markdown(written) == ":::samples L\na\n:::\n"
     assert md.dom_to_markdown(md.parse_html_dom(written)) == ":::samples L\na\n:::\n"
 
+# ─── nesting by colon count: an opener of N colons is closed only by a line of exactly N, as a longer fence holds a shorter ───
+
+NESTED_SOURCE = (
+    "::::details 見本と書き方（3）\n"
+    ":::samples 見本\n"
+    "1枚目\n"
+    "---\n"
+    "2枚目\n"
+    ":::\n"
+    "::::\n"
+)
+
+
+def test_a_four_colon_details_holds_a_three_colon_samples_row() -> None:
+    assert md.markdown_to_html(NESTED_SOURCE) == (
+        "<details>\n"
+        "<summary>見本と書き方（3）</summary>\n"
+        '<div class="markdown-cards markdown-samples" role="group" aria-label="見本" tabindex="0">\n'
+        '<section class="markdown-card" aria-label="1 / 2"><p>1枚目</p>\n'
+        '<p class="markdown-card-count">▦ 1 / 2</p></section>\n'
+        '<section class="markdown-card" aria-label="2 / 2"><p>2枚目</p>\n'
+        '<p class="markdown-card-count">▦ 2 / 2</p></section>\n'
+        "</div>\n"
+        "</details>\n"
+    )
+    drawn = md.markdown_to_html("::::details D\n:::samples\n```toon\nx\n```\n:::\n::::\n", fence_renderers={"toon": _figure})
+    assert drawn.count("<section") == 2 and '<pre><code data-language="toon">x\n</code></pre>' in drawn  # the written card, inside
+    assert drawn.startswith("<details>") and drawn.endswith("</div>\n</details>\n")
+
+
+def test_a_rule_of_a_nested_block_does_not_split_the_cards_around_it() -> None:
+    inner = md.markdown_to_html("::::details D\n前\n:::cards L\na\n---\nb\n:::\n後\n::::\n\n---\n")
+    assert inner.count("<details>") == 1 and inner.count("<section") == 2 and inner.endswith("<p>後</p>\n</details>\n<hr />\n")
+    outer = md.markdown_to_html("::::cards L\n:::details D\na\n\n---\n\nb\n:::\n---\n2枚目\n::::\n")
+    assert outer == (
+        '<div class="markdown-cards" role="group" aria-label="L" tabindex="0">\n'
+        '<section class="markdown-card" aria-label="1 / 2"><details>\n<summary>D</summary>\n<p>a</p>\n<hr />\n<p>b</p>\n</details>\n'
+        '<p class="markdown-card-count">▦ 1 / 2</p></section>\n'
+        '<section class="markdown-card" aria-label="2 / 2"><p>2枚目</p>\n'
+        '<p class="markdown-card-count">▦ 2 / 2</p></section>\n'
+        "</div>\n"
+    )
+    rows = md.markdown_to_html("::::cards\n:::cards\na\n---\nb\n:::\n---\n:::note\nn\n---\nm\n:::\n---\n```\n---\n:::\n::::\n```\n::::\n")
+    assert rows.count('<div class="markdown-cards"') == 2 and rows.count("<section") == 5 and rows.count("<hr />") == 1
+    assert "<pre><code>---\n:::\n::::\n</code></pre>" in rows  # a fence still protects colon lines and rules
+    open_inner = md.markdown_to_html("::::cards\n:::details D\na\n---\nb\n::::\nafter\n")  # an unclosed inner block runs to the outer's end
+    assert open_inner.count("<section") == 1 and open_inner.count("<hr />") == 1 and open_inner.endswith("</div>\n<p>after</p>\n")
+
+
+def test_three_levels_and_alerts_nest_by_colon_count() -> None:
+    html = md.markdown_to_html(":::::details A\n::::cards B\n:::details C\nx\n:::\n---\ny\n::::\n:::::\n")
+    assert html == (
+        "<details>\n<summary>A</summary>\n"
+        '<div class="markdown-cards" role="group" aria-label="B" tabindex="0">\n'
+        '<section class="markdown-card" aria-label="1 / 2"><details>\n<summary>C</summary>\n<p>x</p>\n</details>\n'
+        '<p class="markdown-card-count">▦ 1 / 2</p></section>\n'
+        '<section class="markdown-card" aria-label="2 / 2"><p>y</p>\n'
+        '<p class="markdown-card-count">▦ 2 / 2</p></section>\n'
+        "</div>\n</details>\n"
+    )
+    assert md.markdown_to_html(":::details A\n::::details B\nx\n::::\n:::\n").count("<details>") == 2  # the inner may be the longer
+    noted = md.markdown_to_html("::::details D\n:::note warn\n注意\n:::\n:::message alert\nm\n:::\n::::\n")
+    assert noted == (
+        "<details>\n<summary>D</summary>\n"
+        '<aside class="markdown-alert markdown-alert-warn" data-alert="WARN" data-alert-flavor="qiita">\n'
+        '<p class="markdown-alert-title">WARN</p>\n<p>注意</p>\n</aside>\n'
+        '<aside class="markdown-alert markdown-alert-alert" data-alert="ALERT" data-alert-flavor="zenn">\n'
+        '<p class="markdown-alert-title">ALERT</p>\n<p>m</p>\n</aside>\n'
+        "</details>\n"
+    )
+    holder = md.markdown_to_html("::::note\n:::details D\nx\n:::\n後\n::::\n")  # an alert counts its colons the same way
+    assert holder.startswith("<aside ") and "<details>\n<summary>D</summary>\n<p>x</p>\n</details>\n<p>後</p>\n</aside>\n" in holder
+    assert md.markdown_to_html("::::message\nm\n::::\n") == md.markdown_to_html(":::message\nm\n:::\n")
+
+
+def test_a_block_with_the_colons_of_a_container_around_it_stays_text() -> None:
+    same = md.markdown_to_html("::::details A\n::::details B\nx\n::::\nafter\n")
+    assert same == "<details>\n<summary>A</summary>\n<p>::::details B x</p>\n</details>\n<p>after</p>\n"
+    assert md.markdown_to_html(":::details A\n:::note\nx\n:::\n") == "<details>\n<summary>A</summary>\n<p>:::note x</p>\n</details>\n"
+    grand = md.markdown_to_html("::::details A\n:::cards\n::::details B\nx\n:::\n::::\n")  # the grandparent's colons: text too
+    assert grand.count("<details>") == 1 and "<p>::::details B x</p>" in grand
+    stray = md.markdown_to_html(":::details A\nx\n::::\ny\n:::\nafter\n")  # a line of other colons is body text
+    assert stray == "<details>\n<summary>A</summary>\n<p>x :::: y</p>\n</details>\n<p>after</p>\n"
+    assert md.markdown_to_html("::::details A\nx\n:::\ny\n::::\n") == "<details>\n<summary>A</summary>\n<p>x ::: y</p>\n</details>\n"
+    assert md.markdown_to_html("::::\n:::: x\n") == "<p>:::: :::: x</p>\n"
+    fenced = md.markdown_to_html("::::details A\n```\n::::\n:::details B\n```\n::::\n")
+    assert fenced == "<details>\n<summary>A</summary>\n<pre><code>::::\n:::details B\n</code></pre>\n</details>\n"
+
+
+def test_nested_containers_in_the_terminal_indent_by_level() -> None:
+    assert md.markdown_to_terminal(NESTED_SOURCE, color=False) == (
+        "▸ 見本と書き方（3）\n"
+        "  ▦ 見本（2）\n"
+        "  ── 1 / 2 ──\n"
+        "    1枚目\n"
+        "\n"
+        "  ── 2 / 2 ──\n"
+        "    2枚目\n"
+    )
+    cards = md.markdown_to_terminal("::::cards L\n:::details D\na\n\n---\n\nb\n:::\n---\n2枚目\n::::\nafter\n", color=False, width=24)
+    assert cards == (
+        "▦ L（2）\n"
+        "── 1 / 2 ──\n"
+        "  ▸ D\n"
+        "    a\n"
+        "\n"
+        "    ────────────────────\n"  # the inner rule, as wide as the room left: 24 - 2 - 2
+        "\n"
+        "    b\n"
+        "\n"
+        "── 2 / 2 ──\n"
+        "  2枚目\n"
+        "after\n"
+    )
+    deep = md.markdown_to_terminal(":::::details A\n::::cards B\n:::details C\nx\n:::\n---\ny\n::::\n:::::\n", color=False)
+    assert deep == "▸ A\n  ▦ B（2）\n  ── 1 / 2 ──\n    ▸ C\n      x\n\n  ── 2 / 2 ──\n    y\n"
+
+
+@pytest.mark.parametrize("source", [
+    NESTED_SOURCE.replace(":::samples 見本", ":::samples 例"),
+    "::::cards L\n:::details D\na\n\n---\n\nb\n:::\n---\n2枚目\n::::\n\nafter\n",
+    ":::::details A\n::::cards B\n:::details C\nx\n:::\n---\ny\n::::\n:::::\n",
+    ":::details A\n::::details B\nx\n::::\n:::\n",
+])
+def test_nested_html_comes_back_with_enough_colons(source: str) -> None:
+    html = md.markdown_to_html(source)
+    back = md.html_to_markdown(html)
+    assert md.markdown_to_html(back) == html
+    assert md.html_to_markdown(md.markdown_to_html(back)) == back
+    assert md.dom_to_markdown(md.parse_html_dom(html)) == back
+    typed = md.blocks_to_markdown(md.markdown_to_blocks(source))
+    assert md.markdown_to_html(typed) == html
+
+
+def test_nested_html_is_written_with_three_colons_innermost() -> None:
+    assert md.html_to_markdown(md.markdown_to_html(":::details A\n::::details B\nx\n::::\n:::\n")) == (
+        "::::details A\n:::details B\nx\n:::\n::::\n")
+    back = md.html_to_markdown(md.markdown_to_html(":::::details A\n::::cards B\n:::details C\nx\n:::\n---\ny\n::::\n:::::\n"))
+    assert back == ":::::details A\n::::cards B\n:::details C\nx\n:::\n---\ny\n::::\n:::::\n"
+    blocks = md.markdown_to_blocks(NESTED_SOURCE + "\n:::details 次\nx\n:::\n")
+    assert [block["text"] for block in blocks] == [
+        "::::details 見本と書き方（3）", ":::samples", "1枚目", "---", "2枚目", ":::", "::::", ":::details 次", "x", ":::"]
+
+
+def test_helpers_wrap_with_one_colon_more_than_the_body_holds() -> None:
+    inner = md.samples(["1枚目", "2枚目"], "見本")
+    assert md.details("見本と書き方（3）", inner) == NESTED_SOURCE
+    assert md.cards(["a", md.details("D", "x\n\n---\n\ny")], "L") == "::::cards L\na\n---\n:::details D\nx\n\n---\n\ny\n:::\n::::\n"
+    assert md.details("A", md.cards([md.details("C", "x"), "y"], "B")) == (
+        ":::::details A\n::::cards B\n:::details C\nx\n:::\n---\ny\n::::\n:::::\n")
+    assert md.samples(["a\n::::\nb"]) == ":::::samples\na\n::::\nb\n:::::\n"
+    assert md.details("S", "```\n:::\n```\n: x\n::") == ":::details S\n```\n:::\n```\n: x\n::\n:::\n"  # fenced or shorter: no colon line
+    assert md.details("S", "", ) == ":::details S\n:::\n" and md.details("S", "    ::::") == ":::details S\n    ::::\n:::\n"
+    assert md.alert("note", md.details("D", "x"), flavor="qiita") == "::::note info\n:::details D\nx\n:::\n::::\n"
+    assert md.alert("alert", md.alert("message", "x", flavor="zenn"), flavor="zenn") == "::::message alert\n:::message\nx\n:::\n::::\n"
+    assert md.markdown_to_html(md.details("A", md.alert("note", "x", flavor="qiita"))).count("<aside ") == 1
+
+
+def test_headings_at_any_nesting_depth_stay_out_of_the_contents() -> None:
+    source = ("::::details A\n## in details\n:::cards\n## in card\n---\n:::note\n## in note\n:::\n:::\n## after cards\n::::\n\n## outside\n\n"
+              "::::note\n## listed\n:::details D\n## hidden\n:::\n::::\n")
+    assert md.table_of_contents(source) == "- [outside](#outside)\n- [listed](#listed)\n"
+    html = md.markdown_to_html(source, heading_ids=True)
+    assert re.findall(r"<h2[^>]*>(.*?)</h2>", html) == ["outside", "listed"]
+    assert "<p>## in card</p>" in html and "<p>## hidden</p>" in html
+
 
 def test_samples_generator_and_stylesheet() -> None:
     assert md.samples(["a", "b\n"], "見本") == ":::samples 見本\na\n---\nb\n:::\n"
