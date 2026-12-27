@@ -159,7 +159,7 @@ def test_table_alignment_passes_through_with_inline_marks():
 
 
 def test_bracketed_spans_passes_through_with_inline_marks():
-    assert im('[==x==]{.info}\n', bracketed_spans=True) == '<p><span class="md-tone md-tone-info"><mark>x</mark></span></p>\n'
+    assert im('[==x==]{info}\n', bracketed_spans=True) == '<p><span class="md-tone-info"><mark>x</mark></span></p>\n'
 
 
 # Superscript and subscript content is one token: no whitespace and no non-ASCII punctuation, so a ^ or ~ cannot pair

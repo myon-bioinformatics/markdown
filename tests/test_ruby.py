@@ -147,7 +147,7 @@ def test_table_alignment_passes_through_with_ruby():
 
 
 def test_bracketed_spans_passes_through_with_ruby():
-    assert rb('[{漢字|かんじ}]{.info}\n', bracketed_spans=True) == '<p><span class="md-tone md-tone-info"><ruby>漢字<rt>かんじ</rt></ruby></span></p>\n'
+    assert rb('[{漢字|かんじ}]{info}\n', bracketed_spans=True) == '<p><span class="md-tone-info"><ruby>漢字<rt>かんじ</rt></ruby></span></p>\n'
 
 
 def test_inline_marks_passes_through_with_ruby():

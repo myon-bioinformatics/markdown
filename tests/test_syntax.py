@@ -2981,7 +2981,7 @@ def test_alert_stylesheet_is_nonempty_and_has_hooks() -> None:
     assert ".markdown-alert" in css
     assert ".markdown-alert-title" in css
     assert ".markdown-alert-note" in css
-    assert 'data-alert-flavor="github"' in css
+    assert 'data-alert-flavor="zenn"' in css
     assert "url(" not in css
     assert "http://" not in css
     assert "https://" not in css
