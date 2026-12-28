@@ -3,7 +3,8 @@
 `markdown_to_terminal()` and `md-market to-terminal` draw the same rich
 Markdown source with characters: ANSI SGR, OSC 8 links and box-drawing
 tables that also work through a pipe (`color=False`). Three external Rust
-viewers are worth keeping next to that design as references. None is a
+viewers, plus one GUI viewer kept for its streaming design, are worth
+keeping next to that design as references. None is a
 dependency, none is vendored, and none replaces the renderer here:
 they are interactive viewers, while this repository owns the portable
 Markdown/TOON source and its HTML and character-terminal projections.
@@ -13,6 +14,7 @@ Markdown/TOON source and its HTML and character-terminal projections.
 | [mdterm](https://github.com/bahdotsh/mdterm) | Characters in a TUI | MIT | crates.io (`cargo install mdterm`); 2.5.0 recorded 2026-12-27 | A terminal; interactive TUI |
 | [mddog](https://github.com/qu8n/mddog) | Images: real fonts, Mermaid, math and images sent as kitty-graphics strips | MIT (logo excluded) | `brew install mddog`, `cargo install mddog` / `cargo binstall mddog`, install script, Nix; command `mdd`; 2.0.4 recorded 2026-12-27 | macOS/Linux plus a kitty-graphics terminal (Ghostty, iTerm2, kitty, WezTerm, Konsole, …); no Windows |
 | [mdroll](https://github.com/tokuhirom/mdroll) | Characters, with big headings (DECDHL double-height or a kitty-graphics bitmap) and box-drawing Mermaid; images only where the terminal has graphics | MIT | mise (`github:tokuhirom/mdroll`), prebuilt binaries (macOS arm64/x86-64, Linux x86-64/arm64, Windows x86-64), `cargo install --locked --git …`; 0.4.3 recorded 2026-12-27 | Any terminal (WezTerm is the reference); big headings need DECDHL (WezTerm, xterm, foot) or kitty graphics (kitty, ghostty), otherwise colour and weight; inline images need kitty graphics, otherwise alt text |
+| [guiraffe-markdown](https://crates.io/crates/guiraffe-markdown) | GUI (GPUI `TextView`), not a terminal | not stated on the crates.io page checked 2026-12-28 | crates.io; 0.3.0 recorded 2026-12-28 | A GPUI window; listed for streaming design, not drawing |
 
 ## Why these are listed
 
@@ -47,9 +49,36 @@ Markdown/TOON source and its HTML and character-terminal projections.
   interactive pager were not verified in that trial (pipe output draws
   headings at normal size with a rule).
 
+- **guiraffe-markdown** is not a terminal viewer; it is listed for its
+  streaming split, read from its 0.3.0 documentation on 2026-12-28 (not
+  run here). A pure `streaming` module classifies each update as append,
+  wholesale replace, or mid-document rewrite (only the last falls back to
+  a full re-parse), coalesces renders so a fast stream costs one layout
+  per frame, and answers `settled_prefix(source)`: the longest prefix
+  whose blocks are closed — a paragraph by a blank line, a fence by its
+  closing run, a table by a blank line after its rows, a heading by its
+  newline. The heuristic is deliberately conservative: it may return less
+  than the true settled length (one extra re-parse), never more (a stale
+  diagram). `unfinished_mermaid_fence` keeps a half-streamed diagram from
+  being re-laid out per token, and a finished diagram keeps one identity
+  keyed by the hash of its source at a fixed height. Appends touch only
+  the text view's tail, so settled blocks keep their layout and selection.
+  This repository has no equivalent: `markdown_to_html()` and
+  `markdown_to_terminal()` take a whole document and return a whole
+  projection, with no settled/append API, so a streaming consumer
+  re-renders everything per chunk and an unfinished Mermaid fence is
+  just an unclosed fence in that pass. The borrowable part is the pure
+  decision layer, not the viewer: a `settled_prefix`-style function here
+  would serve HTML and terminal consumers alike, but it must stay
+  conservative around constructs whose later lines reinterpret earlier
+  ones (setext underlines, table delimiter rows, loose lists, reference
+  and footnote definitions, `:::cards` containers). No consumer streams
+  through this renderer yet, so this is recorded as a reference, not
+  implemented speculatively.
+
 ## Placement note
 
-All three viewers were considered for the MAKIMONO source registry and left
+All four viewers were considered for the MAKIMONO source registry and left
 out: that registry holds providers whose public data is read over GET,
 while these tools execute rendering and hold no data to read. Their
 reference home is here, next to the rich-terminal renderer they are
