@@ -519,7 +519,7 @@ Recorded 2026-11-24 at Markdown commit `583589b` with BrowserTestKit's `evidence
 
 ```sh
 GRADIO_SERVER_PORT=7861 uv run --locked --only-group frontend-gradio python demos/chat_ui_demo.py &
-uv run --no-project --with git+https://github.com/myon-bioinformatics/PySaiyanWeBoo python -c "import pysaiyanweboo as p; p.guide_site(site='/tmp/site', repository='myon-bioinformatics/markdown', **p.guide_inputs())"
+uv run --no-project --with git+https://github.com/myon-bioinformatics/PySaiyanWeBoo python -c "from pswlib import guide as p; p.guide_site(site='/tmp/site', repository='myon-bioinformatics/markdown', **p.guide_inputs())"
 uv run --locked --only-group pages python scripts/markdown_repository_diagnostics.py /tmp/site
 uvx --from git+https://github.com/myon-bioinformatics/BrowserTestKit evidence-gif docs/evidence/browser.gif --serve /tmp/site --force   # 🧾 plan: browser.json
 ```
