@@ -160,3 +160,64 @@ def test_abbreviations_passes_through_with_ruby():
 
 def test_image_figures_passes_through_with_ruby():
     assert rb('![a](i.png "cap")\n\n{漢字|かんじ}\n', image_figures=True) == '<figure><img src="i.png" alt="a" title="cap" /><figcaption>cap</figcaption></figure>\n<p><ruby>漢字<rt>かんじ</rt></ruby></p>\n'
+
+
+# ═══ · readings given once: ruby={word: reading}, the readings fence, and what a voice reads ═══════════════════════════
+
+WORDS = {"東雲": "しののめ", "東": "ひがし", "Python": "/ˈpaɪθən/"}
+
+
+def test_registered_words_are_drawn_everywhere_but_inside_code_links_and_longer_words():
+    ruby = "<ruby>東雲<rt>しののめ</rt></ruby>"
+    shown = md.markdown_to_html("東雲 `東雲` [東雲](https://e.com) Pythonic {東雲|とううん}\n\n| 東雲 |\n|---|\n| Python |\n", ruby=WORDS)
+    assert f'<p>{ruby} <code>東雲</code> <a href="https://e.com">東雲</a> Pythonic <ruby>東雲<rt>とううん</rt></ruby></p>' in shown
+    assert f"<th>{ruby}</th>" in shown and "<td><ruby>Python<rt>/ˈpaɪθən/</rt></ruby></td>" in shown
+    assert md.markdown_to_terminal("東雲と東\n", ruby=WORDS, color=False) == "東雲(しののめ)と東(ひがし)\n"
+    assert rb(SOURCE) == md.markdown_to_html(SOURCE, ruby={}) == RUBY
+    assert md.table_of_contents("# 東雲\n", ruby=WORDS) == md.table_of_contents("# {東雲|しののめ}\n", ruby=True).replace("#東雲しののめ", "#東雲")   # one label, however the reading was given
+
+
+def test_a_fence_that_asks_for_ruby_keeps_the_words_of_the_page_around_it():
+    renderers = {"x": lambda body: md.markdown_to_html(body, ruby=True)}
+    assert "<rt>しののめ</rt>" in md.markdown_to_html("```x\n東雲\n```\n", fence_renderers=renderers, ruby=WORDS)
+    assert "<ruby>" not in rb("東雲\n")   # and nothing is left behind afterwards
+
+
+@pytest.mark.parametrize("wrong", [{"": "a"}, {"a": ""}, {"a|b": "c"}, {" a": "b"}, {"a": "b\n"}, {"a": 1}, {1: "a"}])
+def test_a_word_braces_could_not_hold_is_refused(wrong):
+    with pytest.raises(ValueError, match="could hold"):
+        md.markdown_to_html("a", ruby=wrong)
+
+
+class Codec:
+    """A stand-in for the pinned TOON codec: the rows of one table."""
+    @staticmethod
+    def loads(text, strict):
+        head, *rows = text.strip().split("\n")
+        names = re.search(r"\{(.+)\}:", head)[1].split(",")
+        return {"readings": [dict(zip(names, row.strip().split(","), strict=True)) for row in rows]}
+
+
+def fence(rows, head="readings[1]{text,reading}:"):
+    return "```toon\n" + "\n".join([head, *(f"  {row}" for row in rows)]) + "\n```\n"
+
+
+def test_a_document_registers_its_readings_once():
+    source = fence(["東雲,しののめ"]) + "東雲\n````markdown\n" + fence(["例,れい"]) + "````\n" + fence(["東雲,しののめ", "Python,/ˈpaɪθən/"])
+    assert md.markdown_readings(source, Codec) == {"東雲": "しののめ", "Python": "/ˈpaɪθən/"}
+    assert md.markdown_readings("```toon\nsong:\n  key: C\n```\n", Codec) == {}
+    with pytest.raises(ValueError, match="two readings"):
+        md.markdown_readings(fence(["日,ひ", "日,にち"]), Codec)
+    with pytest.raises(ValueError, match="text and reading"):
+        md.markdown_readings(fence(["日,ひ"], "readings[1]{word,reading}:"), Codec)
+
+
+def test_what_a_voice_reads():
+    source = "# {東|あずま}\n東雲さんは\nPython **が**\n好き。\n\n- [x] a\n> > q\n---\n```py\nno\n```\n| 東雲 | b |\n|---|---|\n| c | |\n"
+    assert md.markdown_to_spoken(source, ruby=WORDS) == [
+        [("東", "あずま")], [("東雲", "しののめ"), ("さんは", None), ("Python", "/ˈpaɪθən/"), (" が好き。", None)],
+        [("a", None)], [("q", None)], [("東雲", "しののめ"), ("、b", None)], [("c", None)]]
+    assert md.markdown_to_spoken("[**{漢|かん}**]{赤}は==印==、H~2~O") == [[("漢", "かん"), ("は印、H2O", None)]]
+    assert md.markdown_to_spoken("one\ntwo") == [[("one two", None)]] and md.markdown_to_spoken("") == []
+    with pytest.raises(TypeError):
+        md.markdown_to_spoken(None)
