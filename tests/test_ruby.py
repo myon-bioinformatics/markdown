@@ -217,6 +217,7 @@ def test_what_a_voice_reads():
     assert md.markdown_to_spoken(source, ruby=WORDS) == [
         [("東", "あずま")], [("東雲", "しののめ"), ("さんは", None), ("Python", "/ˈpaɪθən/"), (" が好き。", None)],
         [("a", None)], [("q", None)], [("東雲", "しののめ"), ("、b", None)], [("c", None)]]
+    assert md.markdown_to_spoken("[**{漢|かん}**]{赤}は==印==、H~2~O") == [[("漢", "かん"), ("は印、H2O", None)]]
     assert md.markdown_to_spoken("one\ntwo") == [[("one two", None)]] and md.markdown_to_spoken("") == []
     with pytest.raises(TypeError):
         md.markdown_to_spoken(None)

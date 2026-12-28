@@ -7922,7 +7922,8 @@ def markdown_to_spoken(content: str, *, ruby: bool | Mapping[str, str] = True) -
             paragraphs += [[text], []]
         else:   # the lines of one paragraph are one run of words
             paragraphs[-1].append(text)
-    setting = _RUBY.set(_ruby_setting(ruby))
+    # marks are never spoken: [急ぎ]{赤} and ==印== are their words, whatever the page turned on
+    settings = [(var, var.set(value)) for var, value in _inline_settings(True, True, ruby, None, None)]
     try:
         spoken = []
         for lines in paragraphs:
@@ -7939,7 +7940,8 @@ def markdown_to_spoken(content: str, *, ruby: bool | Mapping[str, str] = True) -
                 spoken.append(joined)
         return spoken
     finally:
-        _RUBY.reset(setting)
+        for var, token in reversed(settings):
+            var.reset(token)
 
 
 # === SECTION: system formats ===
