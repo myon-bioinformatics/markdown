@@ -488,6 +488,9 @@ states its contract.
 - Plain text: `markdown_to_plain_text` drops block markers, unwraps inline marks
   and writes a link as `words (url)`, keeping fenced code as written (a clipboard's
   "copy as plain", a notification, a search index).
+- Reading aloud: `markdown_to_spoken` gives what a voice reads, paragraph by paragraph, with the reading of each
+  ruby (`{東雲|しののめ}`, `{Python|/ˈpaɪθən/}`). `markdown_readings` takes the words a document registers once in a
+  `readings[n]{text,reading}:` TOON fence, and `ruby=` draws them wherever they stand: one table for the page and the voice
 - Directory trees: `markdown_to_directory_tree` / `directory_tree_to_markdown`,
   `tree_text_to_markdown` / `markdown_to_tree_text`, `directory_to_markdown`,
   and `scaffold_from_markdown`. Listings accept any name the tree format can
