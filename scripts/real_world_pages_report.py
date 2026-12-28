@@ -78,7 +78,7 @@ def collect_revision(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     ``dirty`` is null on failed/truncated observation, never falsely clean.
     See docs/pages-build-metadata.md for the current contract.
     """
-    import pysaiyanweboo
+    from pswlib import diagnostics
 
     try:
         head = GH_IDENTITY.checkout_head(ROOT)
@@ -90,7 +90,7 @@ def collect_revision(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     except (GH_IDENTITY.GitInspectionError, ValueError) as exc:
         print(f"Pages dirty observation unavailable: {exc}", file=sys.stderr)
         status = None
-    return pysaiyanweboo.build_meta(head, status=status, env=env, version=getattr(md, "__version__", None))
+    return diagnostics.build_meta(head, status=status, env=env, version=getattr(md, "__version__", None))
 
 
 def build_report(out_dir: Path, revision: Mapping[str, Any] | None = None) -> None:
@@ -131,15 +131,15 @@ def build_report(out_dir: Path, revision: Mapping[str, Any] | None = None) -> No
 
 
 def _report_html(rows: list[dict[str, Any]], revision: Mapping[str, Any]) -> str:
-    # The page shell, stylesheet and table come from PySaiyanWeBoo's pysaiyanweboo (pinned in the dev group);
+    # The page shell, stylesheet and table come from PySaiyanWeBoo (pinned in the dev group);
     # this script only assembles the content.
-    import pysaiyanweboo
+    from pswlib import diagnostics, page, parts, theme
 
     sections = []
     for row in rows:
         fixture_id = row["id"]
         before, after = row["before"], row["after"]
-        table = pysaiyanweboo.table(
+        table = parts.table(
             ("tag", "original", "round-tripped"),
             [(tag, before.get(tag, 0), after.get(tag, 0)) for tag in ("h1", "h2", "a", "img")],
         )
@@ -178,13 +178,13 @@ def _report_html(rows: list[dict[str, Any]], revision: Mapping[str, Any]) -> str
         "offline -- no live fetch of the real site happens in this report. "
         "See <code>tests/test_benchmarks.py</code> for the exact "
         "construct-count assertions this data backs.</p>"
-        f"{pysaiyanweboo.build_meta_html(revision)}"
+        f"{diagnostics.build_meta_html(revision)}"
         f"{body}</main>"
     )
-    return pysaiyanweboo.render_document(
+    return page.render_document(
         trusted_html=main,
         title="markdown.py: real-world HTML benchmark",
-        css=pysaiyanweboo.core_css() + "img{max-width:100%;height:auto}",
+        css=theme.core_css() + "img{max-width:100%;height:auto}",
         favicon="./favicon.png",
         touch_icon="./icon.png",
     )
