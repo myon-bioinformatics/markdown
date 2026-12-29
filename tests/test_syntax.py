@@ -736,7 +736,7 @@ def test_cards_stylesheet_is_its_own_sheet_and_the_class_marks_its_use() -> None
     css = md.cards_stylesheet()
     assert "cards" in md.__all__ and "cards_stylesheet" in md.__all__
     for rule in (".markdown-cards {", "scroll-snap-type: x mandatory", "flex: 0 0 88%", "scroll-snap-align: center",
-                 "max-block-size: min(72vh, 640px)", ".markdown-cards::scroll-button(inline-end) { content: \"▶\" / \"次のカード\"; }", ".markdown-card::scroll-marker:target-current {",
+                 "max-block-size: min(72vh, 640px)", "safe center; gap: 8px; overflow-x: auto;", ".markdown-cards::scroll-button(inline-end) { content: \"▶\" / \"次のカード\"; }", ".markdown-card::scroll-marker:target-current {",
                  ".markdown-card:only-child { flex-basis: 100%; }", ".markdown-card-count {",
                  "@media print", ":focus-visible"):
         assert rule in css, rule
