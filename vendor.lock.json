@@ -94,11 +94,11 @@
     {
       "repository": "myon-bioinformatics/myon-bioinformatics",
       "ref": "main",
-      "commit": "f90b444383dd8c2570d36f949285f28020bba322",
+      "commit": "7e54e4706820ea51c261e76d0cf33007533d257f",
       "source": "templates/agents/markdown.md",
       "destination": "AGENTS.md",
-      "blob_sha": "dc3c55f012eb2871c9b0965f9eb96472c1ccb55b",
-      "sha256": "f02f1cc88b8115dd381645b8ca11c3150598f9ec6b0c98dd7fb711bfdce0e219"
+      "blob_sha": "2dc8da21c88bcba1a1379f9c887581460ac755d4",
+      "sha256": "4beb4196bd1e35cdc07d8bca16f2f780c27738b2cc32540fef09ad32b4098916"
     },
     {
       "repository": "myon-bioinformatics/myon-bioinformatics.github.io",
