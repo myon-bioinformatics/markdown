@@ -43,3 +43,33 @@ def test_both_colors_read_at_aa_on_their_grounds_and_alerts_follow_the_scheme():
 def test_a_color_word_sets_only_the_color_and_a_unit_is_bold_by_itself():
     css = md.span_stylesheet()
     assert '[class*="md-tone-"], .md-unit { color: var(--md-tone); }' in css and ".md-bold, .md-unit { font-weight: 700; }" in css
+
+
+def blend(tone: str, ground: str, fraction: float) -> str:
+    """Opaque result of a tone mixed with transparent over a page (sRGB)."""
+    return "#" + "".join(f"{round(int(tone[i:i + 2], 16) * fraction + int(ground[i:i + 2], 16) * (1 - fraction)):02x}"
+                         for i in (1, 3, 5))
+
+
+def test_highlight_keeps_nested_unit_and_tone_colors_legible_on_both_schemes():
+    # The green and purple PSWB surfaces, the terminal and common/alert
+    # surfaces: the same highlight must work for all document/table text.
+    css = md.span_stylesheet()
+    assert "mark, .md-marker {" in css
+    assert "background: rgba(227, 179, 65, 0.10);" in css
+    assert "background: color-mix(in srgb, var(--md-tone, #e3b341) 10%, transparent);" in css
+    grounds = (
+        ("#ffffff", "#f6f8fa", "#fff8f0", "#edf0ec", "#fffbfe", "#f7f2fa"),
+        ("#0d1117", "#0a0e10", "#000000", "#161b22", "#221a12", "#11171a"),
+    )
+    for scheme, surfaces in enumerate(grounds):
+        for ground in surfaces:
+            colors = [pair[scheme] for pair in PAIRS.values()]
+            for marker in [*colors, "#e3b341"]:
+                highlight = blend(marker, ground, 0.10)
+                for color in colors:
+                    assert contrast(highlight, color) >= AA, (scheme, ground, marker, color)
+    # Before: the 30% danger tint reduces the unit foreground below AA on the
+    # light green page; the native yellow mark reduces it on a dark page.
+    assert contrast(blend(PAIRS["danger"][0], "#edf0ec", 0.30), PAIRS["unit"][0]) < AA
+    assert contrast("#ffff00", PAIRS["unit"][1]) < AA
