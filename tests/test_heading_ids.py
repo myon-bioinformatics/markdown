@@ -173,8 +173,9 @@ def test_the_four_aligned_cases():
     assert toc_targets(md.table_of_contents(details)) == ["outside"]
     assert [h["id"] for h in headings(md.markdown_to_html(details, heading_ids=True))] == ["outside"]
     bare = "#\n\n## \n\n## \n"
-    assert toc_targets(md.table_of_contents(bare)) == ["-1", "-2"]
-    assert heading_ids(md.markdown_to_html(bare, heading_ids=True)) == ["-1", "-2"]
+    assert toc_targets(md.table_of_contents(bare)) == []
+    assert heading_ids(md.markdown_to_html(bare, heading_ids=True)) == []
+    assert [h["id"] for h in headings(md.markdown_to_html(bare, heading_ids=True))] == [None, None]
 
 
 @pytest.mark.parametrize("kind", ["note", "message"])
@@ -190,7 +191,7 @@ def test_an_empty_colon_alert_closes_at_once_even_before_a_fence_containing_colo
 def test_alert_bodies_get_ids():
     # A `>` alert heading was not listed before, so it takes the next free suffix; `:::` alert headings were listed.
     for source, expected in (
-        ("> [!NOTE]\n> ## h\n\n## h\n", ["h-1", "h"]),
+        ("> [!NOTE]\n> ## h\n\n## h\n", ["h", "h-1"]),
         (":::note\n## h\n:::\n\n## h\n", ["h", "h-1"]),
         (":::message\n## h\n:::\n\n## h\n", ["h", "h-1"]),
     ):
@@ -198,11 +199,17 @@ def test_alert_bodies_get_ids():
         assert heading_ids(html) == toc_targets(md.table_of_contents(source)) == expected, source
 
 
-def test_a_heading_listed_before_the_alignment_keeps_its_suffix():
-    """Duplicate suffixes are numbered over the earlier TOC's headings first, so ids already assigned do not move."""
+def test_only_rendered_nonempty_headings_reserve_ids_in_render_order():
     source = "<!--\n## a\n-->\n\n# a\n"
-    assert heading_ids(md.markdown_to_html(source, heading_ids=True)) == ["a-1", "a"]
-    assert toc_targets(md.table_of_contents(source)) == ["a-1", "a"]
+    assert heading_ids(md.markdown_to_html(source, heading_ids=True)) == ["a", "a-1"]
+    assert toc_targets(md.table_of_contents(source)) == ["a", "a-1"]
+    hidden = ":::details Summary\n\n## a\n\n:::\n\n  ## a\n\n" + md.code_block("## a", "text")
+    source = hidden + "\n# !!!\n\n# a\n\n# a-1\n\n# a\n"
+    expected = ["a-1", "a-1-1", "a-2"]
+    for raw in (False, True):
+        shown = md.markdown_to_html(source, raw_html=raw, heading_ids=True, reserved_ids={"a"})
+        assert heading_ids(shown) == toc_targets(md.table_of_contents(source, raw_html=raw, reserved_ids={"a"})) == expected
+        assert '<h1>!!!</h1>' in shown
 
 
 # --- property: over generated documents, rendered heading ids == TOC link targets, one-for-one ---
@@ -227,9 +234,8 @@ def test_property_rendered_heading_ids_equal_toc_targets_one_for_one():
     seen = {"comment": 0, "indented": 0, "details": 0, "bare": 0}
     for source in documents:
         html = md.markdown_to_html(source, heading_ids=True)
-        rendered = [h["id"] for h in headings(html)]
+        rendered = heading_ids(html)
         toc = toc_targets(md.table_of_contents(source))
-        assert None not in rendered, repr(source)
         assert rendered == toc, repr(source)
         lines = source.splitlines()
         if "<!--" in lines:
@@ -243,16 +249,20 @@ def test_property_rendered_heading_ids_equal_toc_targets_one_for_one():
     assert all(count > 0 for count in seen.values()), seen
 
 
-def test_property_heading_ids_already_assigned_do_not_change():
-    """Ids assigned by the earlier scan (``_legacy_heading_anchors`` numbered as before) stay on their headings."""
+def test_property_rendered_headings_use_next_free_slug_in_document_order():
     for source in generated_documents(1500, seed=99):
-        legacy = md._legacy_heading_anchors(source)
-        counts: dict[str, int] = {}
-        legacy_slugs = {}
-        for index, base in legacy:
-            legacy_slugs[index] = md._unique_slug(base, counts)
-        rendered = md._heading_anchors(source)
-        lines_kept = set(legacy_slugs)
-        for position, _level, _title, slug in rendered:
-            if position in lines_kept:
-                assert slug == legacy_slugs[position], repr(source)
+        lines = source.splitlines()
+        seen = {"a", "b-1"}
+        expected = []
+        for _, _, title in md._rendered_headings(lines, list(range(len(lines)))):
+            base = md.slugify(title)
+            if not base:
+                continue
+            slug, suffix = base, 0
+            while slug in seen:
+                suffix += 1
+                slug = f"{base}-{suffix}"
+            seen.add(slug)
+            expected.append(slug)
+        assert heading_ids(md.markdown_to_html(source, heading_ids=True, reserved_ids={"a", "b-1"})) == expected
+        assert toc_targets(md.table_of_contents(source, reserved_ids={"a", "b-1"})) == expected

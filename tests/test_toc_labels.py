@@ -162,10 +162,11 @@ def test_refused_script_content_and_unclosed_code():
         "# `open ^2^ and ``x`` ^3^", inline_marks=True)
 
 
-def test_a_heading_whose_text_is_empty_still_renders_as_a_link():
-    toc = md.table_of_contents("# ![](i.png)")
-    assert toc == "- [](#)\n"
-    assert md.markdown_to_html(toc) == '<ul>\n<li><a href="#"></a></li>\n</ul>\n'
+def test_a_heading_whose_text_is_empty_still_renders_without_a_dead_link():
+    source = "# ![](i.png)"
+    for raw_html in (False, True):
+        assert md.table_of_contents(source, raw_html=raw_html) == ""
+        assert md.markdown_to_html(source, raw_html=raw_html, heading_ids=True) == md.markdown_to_html(source, raw_html=raw_html)
 
 
 def test_link_forms_outside_the_toc_keep_their_output():

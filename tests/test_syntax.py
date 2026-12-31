@@ -1275,9 +1275,9 @@ def test_footnotes_in_a_container_share_the_documents_numbering_and_one_section(
 def test_a_heading_line_in_a_container_stays_paragraph_text_without_id_or_toc_entry() -> None:
     source = "# a\n\n:::details s\ntext\n## a\nmore\n\n### b\n\n> [!NOTE]\n> ## c\n:::\n\n:::cards\n## a\n:::\n\n## a\n"
     html = md.markdown_to_html(source, heading_ids=True)
-    assert re.findall(r"<h\d[^>]*>", html) == ['<h1 id="a">', '<h2 id="a-3">']  # numbering as before: no id moved
+    assert re.findall(r"<h\d[^>]*>", html) == ['<h1 id="a">', '<h2 id="a-1">']  # hidden headings reserve no id
     assert "<p>text ## a more</p>\n<p>### b</p>" in html and "<p>## c</p>\n</aside>" in html
-    assert md.table_of_contents(source) == "- [a](#a)\n  - [a](#a-3)\n"
+    assert md.table_of_contents(source) == "- [a](#a)\n  - [a](#a-1)\n"
     assert "<h" not in md.markdown_to_html(":::details s\n## a\n:::\n")
 
 
@@ -2080,7 +2080,7 @@ def test_table_of_contents_no_headings():
     ("# `code` and **bold**", {}, "- [code and bold](#code-and-bold)\n"),
     ("# [API](https://example.com)", {}, "- [API](#api)\n"),
     ("   # Indented ###", {}, ""),  # indented 1-3 spaces: markdown_to_html renders a paragraph
-    ("#\n## ###", {}, "- [](#-1)\n"),  # a bare #: paragraph; it still takes the empty slug
+    ("#\n## ###", {}, ""),  # bare #: paragraph; empty heading: no link or id
     ("    # Code\n# Real", {}, "- [Real](#real)\n"),
     ("<!--\n# Hidden\n-->\n# Visible", {}, "- [Hidden](#hidden)\n- [Visible](#visible)\n"),  # rendered inside the comment text
     ("<!--\n```\n-->\n# Visible", {}, ""),  # the ``` line opens a fence for markdown_to_html
