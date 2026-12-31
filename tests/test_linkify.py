@@ -44,3 +44,23 @@ def test_linkify_inline_entry_points():
     assert markdown.markdown_inline_to_html("www.example.com", linkify=True) == \
         '<a href="http://www.example.com">www.example.com</a>'
     assert markdown.markdown_inline_to_html("www.example.com", linkify=True, links=False) == "www.example.com"
+
+
+def test_linkify_ends_at_cjk_punctuation():
+    for mark in "、。・：；！？，．‥…」』）】〉》〕〗〟’”］｝｡､":
+        html = markdown.markdown_to_html(f"https://example.com/a{mark}次", linkify=True)
+        assert '<a href="https://example.com/a">https://example.com/a</a>' + mark + "次" in html, mark
+    html = markdown.markdown_to_html("https://example.com/パス，次", linkify=True)
+    assert '<a href="https://example.com/パス">https://example.com/パス</a>，次' in html
+
+
+def test_linkify_keeps_emphasis_around_cjk_punctuation():
+    html = markdown.markdown_to_html(
+        "**https://example.com/**、続き **https://example.com/a**、**https://example.com/b**。 ~~https://example.com/c~~、次",
+        linkify=True)
+    assert '<strong><a href="https://example.com/">https://example.com/</a></strong>、続き' in html
+    assert '<strong><a href="https://example.com/a">https://example.com/a</a></strong>、' in html
+    assert '<strong><a href="https://example.com/b">https://example.com/b</a></strong>。' in html
+    assert '<del><a href="https://example.com/c">https://example.com/c</a></del>、次' in html
+    out = markdown.markdown_to_terminal("https://example.com/a，次", linkify=True)
+    assert "\x1b]8;;https://example.com/a\x1b\\" in out and "，次" in out
