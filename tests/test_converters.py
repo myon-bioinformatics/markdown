@@ -2116,7 +2116,8 @@ def test_markdown_to_blocks_and_back_keeps_what_was_typed():
     assert blocks[3]["text"] == "[!NOTE]\nhello"                                             # an alert stays its Markdown
     assert [(block["depth"], block["mark"], block["text"]) for block in blocks[4:11]] == [
         (0, "•", "a"), (1, "•", "b c"), (2, "1.", "d"), (0, "☐", "todo"), (0, "☑", "done"), (0, "1.", "one"), (0, "2.", "two")]
-    assert blocks[11] == {"kind": "table", "rows": [["h1", "h2"], ["a", "b"]]}
+    assert blocks[11] == {"kind": "table", "rows": [["h1", "h2"], ["a", "b"]],
+                          "cell_runs": [[None, None], [[{"text": "a", "bold": True}], None]]}
     assert blocks[12] == {"kind": "code", "lang": "latex", "text": "E = mc^2"} and blocks[13] == {"kind": "rule"}
     assert [block["text"] for block in blocks[14:]] == ["![絵](pic.png) 脚注[^1]", "[^1]: 注の中身"]   # image and footnote: as typed
     written = md.blocks_to_markdown(blocks)
@@ -2132,3 +2133,29 @@ def test_markdown_to_blocks_and_back_keeps_what_was_typed():
     assert md.blocks_to_markdown([{"kind": "text", "text": "a *b*"}, {"kind": "code", "lang": "md", "text": "```\nx\n```"},
                                   {"kind": "item", "depth": 0, "mark": "•", "text": "i"}]) == "a *b*\n\n````md\n```\nx\n```\n````\n\n- i\n"
     assert md.blocks_to_markdown([{"kind": "text", "text": " b ", "runs": [{"text": " b ", "bold": True, "italic": True, "href": "u"}]}]) == "[ ***b*** ](u)\n"
+
+
+def test_table_inline_runs_keep_code_distinct_from_math_and_plain_values():
+    source = (
+        "| `label` | value |\n| --- | --- |\n"
+        "| `$x_T / x_B$` | $x_T / x_B$ |\n"
+        "| **bold** *italic* ~~strike~~ | [link](https://example.test/) |\n"
+        "| 101325 Pa | 0.5 |\n"
+        "| `x\\|y` | ``a ` b`` |\n"
+    )
+    blocks = md.markdown_to_blocks(source)
+    block, = blocks
+    assert block["rows"][:4] == [["label", "value"], ["$x_T / x_B$", "$x_T / x_B$"],
+                                ["bold italic strike", "link"], ["101325 Pa", "0.5"]]
+    assert block["cell_runs"][1] == [[{"text": "$x_T / x_B$", "code": True}], None]
+    assert block["cell_runs"][3] == [None, None]
+    restored = md.blocks_to_markdown(blocks)
+    assert md.markdown_to_blocks(restored) == blocks
+    assert md.markdown_to_html(restored) == md.markdown_to_html(source)
+    assert md.markdown_to_blocks("| A | B |\n| --- | --- |\n| 1 | 2 |\n") == [
+        {"kind": "table", "rows": [["A", "B"], ["1", "2"]]}]
+    import pytest
+    for invalid in ([], [[None]], [[None, None]] * 4,
+                    [[None, None], [[{"text": "different", "code": True}], None]] + block["cell_runs"][2:]):
+        with pytest.raises(ValueError):
+            md.blocks_to_markdown([{**block, "cell_runs": invalid}])
