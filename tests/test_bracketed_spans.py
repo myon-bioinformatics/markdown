@@ -381,3 +381,28 @@ def test_nested_backtick_code_span_keeps_unit_annotation_out_of_code():
 def test_code_span_requires_matching_complete_delimiter_run(source, shown, html):
     assert md.markdown_inline_to_html(source) == html
     assert md.markdown_inline_to_terminal(source, color=False) == shown
+
+
+def test_table_cell_highlights_keep_quantity_and_escaped_text_in_all_projections():
+    source = ("| 量 | 値 | 注記 |\n| --- | --- | --- |\n"
+              "| [圧力]{青 太字} | [101325 Pa]{赤 マーカー} | ==確認== |\n"
+              "| [周波数]{下線} | ==261.63 Hz== | [<img src=x onerror=x>]{黄 マーカー} |\n"
+              "| 秒 | [0.5 s]{緑 マーカー} | [文]{style=evil} |\n")
+    options = dict(bracketed_spans=True, inline_marks=True, units={"Pa", "Hz", "s"}.__contains__)
+    html = md.markdown_to_html(source, **options)
+    assert '<span class="md-tone-info md-bold">圧力</span>' in html
+    assert '<span class="md-tone-danger md-marker">101325 <span class="md-unit">Pa</span></span>' in html
+    assert '<mark>261.63 <span class="md-unit">Hz</span></mark>' in html
+    assert '<span class="md-tone-success md-marker">0.5 <span class="md-unit">s</span></span>' in html
+    assert "&lt;img src=x onerror=x&gt;" in html and "<img" not in html
+    assert "[文]{style=evil}" in html
+    assert html.count('class="md-unit"') == 3
+    terminal = md.markdown_to_terminal(source, color=False, **options)
+    assert all(value in terminal for value in ("101325 Pa", "261.63 Hz", "0.5 s", "確認", "[文]{style=evil}"))
+    assert "\x1b" not in terminal and "{赤 マーカー}" not in terminal
+    # Terminal color and the inverse-video highlighter are native SGR;
+    # per-unit color/weight is still present in each quantity.
+    colored = md.markdown_to_terminal(source, color=True, **options)
+    assert "\x1b[31;7m101325 " in colored and "\x1b[7m261.63 " in colored
+    assert all("\x1b[1;38;5;30m" + unit in colored for unit in ("Pa", "Hz", "s"))
+    assert md.markdown_inline_to_html("`[5 kg]{赤}`", **options) == "<code>[5 kg]{赤}</code>"
