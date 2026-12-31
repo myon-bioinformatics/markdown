@@ -8,3 +8,7 @@ vendor/fleet_check.py -text
 vendor/cli_args.py -text
 vendor/cli_args-LICENSE -text
 formal/lean-toolchain -text
+# Digest-pinned destinations outside the individually listed vendor files:
+vendor/** -text
+AGENTS.md -text
+tests/fixtures/rich-markdown.md -text

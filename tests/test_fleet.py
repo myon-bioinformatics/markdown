@@ -48,6 +48,22 @@ def _check_vendor_contract(root):
 def test_vendor_lock_matches_checked_in_bytes_and_sources():
     _check_vendor_contract(ROOT)
 
+def test_every_vendor_locked_destination_is_text_pinned():
+    # 🪟 A Windows checkout must not CRLF-rewrite a digest-pinned vendor copy:
+    # every vendor.lock.json destination is covered by a `-text` rule in
+    # .gitattributes, the ones outside vendor/ included.
+    import fnmatch
+    rules = [line.split() for line in (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+             if line.strip() and not line.startswith("#")]
+    patterns = [pattern for pattern, *attrs in rules if "-text" in attrs]
+    destinations = [entry["destination"] for entry in
+                    json.loads((ROOT / "vendor.lock.json").read_text(encoding="utf-8"))["files"]]
+    uncovered = [path for path in destinations
+                 if not any(fnmatch.fnmatch(path, pattern)
+                            or fnmatch.fnmatch(path, pattern.removesuffix("/**") + "/*")
+                            for pattern in patterns)]
+    assert uncovered == [], uncovered
+
 
 @pytest.mark.parametrize(("change", "error"), [
     ("extra", None),
