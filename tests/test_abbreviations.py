@@ -173,3 +173,25 @@ def test_bracketed_spans_passes_through_with_abbreviations():
 
 def test_inline_marks_passes_through_with_abbreviations():
     assert ab('*[HTML]: HyperText\n\n==HTML== and ++HTML++\n', inline_marks=True) == '<p><mark><abbr title="HyperText">HTML</abbr></mark> and <kbd><abbr title="HyperText">HTML</abbr></kbd></p>\n'
+
+def test_native_feature_golden_registry_preserves_all_suites_and_refuses_bad_rows(tmp_path):
+    import copy
+    from scripts.markdown_support import FEATURE_GOLDENS, feature_goldens, json_structure
+
+    original = feature_goldens()
+    assert len(original) == 7 and sum(map(len, original.values())) == 85
+    assert original["abbreviations"] == GOLDEN
+    base = json_structure.parse_toon(FEATURE_GOLDENS.read_bytes())
+    assert base["origin_main"] == "88dc950491fd2923275e0947f1cb15de83b87bac"
+    src = tmp_path / "feature.toon"
+    for edit in (lambda d: d.update(origin_main="not a commit"),
+                 lambda d: d["rows"].append(copy.deepcopy(d["rows"][0])),
+                 lambda d: d["rows"][0].update(sha256="wrong"),
+                 lambda d: d["rows"][0].update(suite="unknown"),
+                 lambda d: d["rows"][0].update(source=7),
+                 lambda d: d.update(rows=[r for r in d["rows"] if r["suite"] != "ruby"])):
+        bad = copy.deepcopy(base)
+        edit(bad)
+        src.write_text(json_structure.dump_toon(bad), encoding="utf-8")
+        with pytest.raises(ValueError):
+            feature_goldens(src)
