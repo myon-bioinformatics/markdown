@@ -325,7 +325,7 @@ This repository intentionally separates the **vendored filename** from the plann
 - uv git distribution name: `md-market` (no runtime dependencies)
 - Python module/file name: `markdown.py`
 
-`md-market` is only the distribution name. The actual module remains the single-file `markdown.py`, preserving the project's stdlib-only, copy-one-file vendoring model.
+`md-market` is only the distribution name. The actual module remains the single-file `markdown.py`, preserving the project's stdlib-only, copy-one-file vendoring model. The repository root is an installable uv project; wheel and source distribution package that same one file, so local copying, installation and vendoring have one source of truth. Consumers can audit its exact source revision without a runtime package dependency.
 
 Standalone users copy the file from GitHub. That copy stays standard-library only and keeps working on its own. Environments that install through uv use the repository URL below, which installs the same module and adds no runtime dependencies:
 
@@ -439,21 +439,29 @@ has made their effects measurable.
 
 ## Context helpers
 
-The stdlib-only context helpers added in PR #12 are deterministic preparation
-utilities, not a CommonMark parser or an LLM summarizer:
+PR #12 adds small, deterministic helpers for preparing Markdown before it
+is shown to an LLM or a chat UI. They are intentionally heuristic utilities,
+not a CommonMark parser and not a summarizer.
 
-- extract_section selects one ATX heading and its nested children.
-- strip_prose_keep_structure keeps headings, lists, blockquotes, thematic breaks,
-  pipe tables, complete display math and fenced code while dropping ordinary prose lines.
-- extract_display_math finds complete standalone display math with source and line ranges;
-  it does not render TeX.
-- minify_markdown removes optional HTML comments and collapses excessive blank
-  lines without converting Markdown.
-- safe_truncate enforces a character limit and closes an open code fence when
-  the limit leaves enough room.
+- extract_section(content, heading_name, *, level=None, partial=False) returns
+  one ATX heading and its nested children, stopping at the next heading at the
+  same or a higher level.
+- strip_prose_keep_structure(content) keeps headings, lists, blockquotes,
+  thematic breaks, recognized pipe tables, complete standalone display math,
+  and fenced code while dropping ordinary prose lines.
+- extract_display_math(content) returns complete standalone `$$ ... $$` or
+  `\[ ... \]` blocks with original source and inclusive one-based line ranges.
+  It does not render TeX or infer mathematical meaning. It does
+  not call an LLM or summarize text.
+- minify_markdown(content, strip_html=True) removes HTML comments when
+  requested, collapses runs of blank lines, and strips surrounding whitespace.
+- safe_truncate(content, max_chars) enforces a hard character limit and closes
+  an open fenced block when there is room to do so.
 
-Conversation-history compression and broader HTML conversion remain separate
-future design topics. See docs/context-helpers.md for the exact contracts.
+These helpers do not add runtime dependencies, fetch URLs, define a chat
+history format, or introduce a protocol/schema. Conversation compression,
+key/value parsing rules, and broader HTML conversion remain separate future
+design topics.
 
 ## Dialects, system formats, directory trees, LLM output
 
