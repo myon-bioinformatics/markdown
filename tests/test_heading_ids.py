@@ -266,3 +266,33 @@ def test_property_rendered_headings_use_next_free_slug_in_document_order():
             expected.append(slug)
         assert heading_ids(md.markdown_to_html(source, heading_ids=True, reserved_ids={"a", "b-1"})) == expected
         assert toc_targets(md.table_of_contents(source, reserved_ids={"a", "b-1"})) == expected
+
+
+def test_native_heading_snapshot_preserves_historical_exact_bytes_and_refuses_bad_rows(tmp_path):
+    import copy
+    import hashlib
+    import json
+    from scripts.markdown_support import FEATURE_GOLDENS, _golden_document, json_structure
+
+    doc = _golden_document(FEATURE_GOLDENS)
+    heading = doc["heading_ids"]
+    assert heading["origin_main"] == "c2bfc39"
+    assert len(heading["cases"]) == 34 and heading["cases"] == GOLDEN
+    historical = (json.dumps(heading, indent=1, ensure_ascii=False) + "\n").encode()
+    assert hashlib.sha256(historical).hexdigest() == (
+        "0cc1843f5f76836b8ada341ca0fa0bd6830ab8aa73eb49668c38f7c7e3f52f7f"
+    )
+    src = tmp_path / "goldens.toon"
+    first = next(iter(heading["cases"]))
+    for edit in (lambda d: d["heading_ids"].update(origin_main="invalid"),
+                 lambda d: d["heading_ids"].update(cases=[]),
+                 lambda d: d["heading_ids"]["cases"].clear(),
+                 lambda d: d["heading_ids"]["cases"][first].update(html=7),
+                 lambda d: d["heading_ids"]["cases"][first].pop("toc"),
+                 lambda d: d["heading_ids"]["cases"][first].update(extra="x"),
+                 lambda d: d.pop("heading_ids")):
+        bad = copy.deepcopy(doc)
+        edit(bad)
+        src.write_text(json_structure.dump_toon(bad), encoding="utf-8")
+        with pytest.raises(ValueError):
+            _golden_document(src)
